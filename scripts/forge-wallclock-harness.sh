@@ -15,20 +15,43 @@
 # would make "no survivors" mean nothing. It runs under bwrap WITH a pid
 # namespace, as the lib builds the Forge's mask, and a second arm runs the same
 # thing WITHOUT one and must find survivors: that arm is why the namespace is
-# there (measured 2026-11-27: two of three outlived the kill). Where bwrap
-# cannot start (inside a seat mask) the live case runs without it and says so.
+# there (measured 2026-11-27: two of three outlived the kill). Nested bwrap
+# with a pid namespace does start inside this fort's seat masks (the Warden
+# ran it in hers), so the bwrap path runs there too. On a host where bwrap
+# cannot start at all, the live case runs a plain child with no grandchild and
+# says so: without a namespace a grandchild is exactly what survives.
+# Every tagged process this harness starts is killed when it exits.
 #
 # Usage: bash scripts/forge-wallclock-harness.sh   (FORGE_SH=<path> optional)
 # The source cases grep for literal shell text, $ signs included, on purpose.
 # shellcheck disable=SC2016
 set -uo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-launcher="${FORGE_SH:-$root/fort/scripts/forge.sh}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+launcher="${FORGE_SH:-$here/../fort/scripts/forge.sh}"
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1${2:+ -- $2}"; fail=$((fail + 1)); }
 [ -f "$launcher" ] || { echo "HARNESS REFUSES: no launcher at $launcher"; exit 3; }
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)"
+reap_tagged() {  # kill every process whose argv0 starts with this run's tag prefix
+  python3 - "fwh$$" <<'PY'
+import os, signal, sys
+tag = sys.argv[1]
+for p in os.listdir('/proc'):
+    if not p.isdigit():
+        continue
+    try:
+        a = open('/proc/%s/cmdline' % p, 'rb').read().split(b'\0')[0].decode()
+    except Exception:
+        continue
+    if a.startswith(tag):
+        try:
+            os.kill(int(p), signal.SIGKILL)
+        except Exception:
+            pass
+PY
+}
+trap 'reap_tagged; rm -rf "$work"' EXIT
 echo "FORGE WALL-CLOCK CAP (fortkit-i71p.1) -- subject: $launcher"
 
 # --- source: the launch lines, the incident, the session.end field ----------
@@ -45,6 +68,12 @@ else bad "session.end carries wall_killed"; fi
 lib="$(dirname "$launcher")/lib/seat-sandbox.sh"
 if [ -f "$lib" ] && grep -q '^  \[ "\$seat" = codex \] && mask+=(--unshare-pid --proc /proc)$' "$lib"; then ok "the lib gives the Forge's mask its own pid namespace (without it a cap kill leaves survivors)"
 else bad "the lib gives the Forge's mask its own pid namespace" "no --unshare-pid line for the codex seat in $lib"; fi
+
+# The call site (the Warden, finding 3): the launcher must READ the cap from
+# fleet.conf through the function. A launcher that set wall_cap_s to a constant
+# passed every other case here.
+if grep -q '^wall_cap_s="\$(forge_wall_cap_s "\$root/fort/scripts/fleet.conf")"$' "$launcher"; then ok "the launcher reads the cap from fleet.conf through forge_wall_cap_s"
+else bad "the launcher reads the cap from fleet.conf through forge_wall_cap_s" "no such assignment at column one"; fi
 
 # --- extraction ---------------------------------------------------------------
 fns="$work/fns.sh"
@@ -71,6 +100,10 @@ cap_case configured-45 'FLEET_FORGE_WALL_MIN=45' 2700 0
 cap_case garbage-is-not-no-cap 'FLEET_FORGE_WALL_MIN=abc' 3600 1
 cap_case zero-is-not-no-cap 'FLEET_FORGE_WALL_MIN=0' 3600 1
 cap_case conf-that-fails-warns 'FLEET_FORGE_WALL_MIN=45; false' 3600 1
+# Leading zeros (the Warden, finding 1): base ten, never octal, never empty.
+cap_case leading-zero-08-is-eight 'FLEET_FORGE_WALL_MIN=08' 480 0
+cap_case leading-zero-010-is-ten 'FLEET_FORGE_WALL_MIN=010' 600 0
+cap_case double-zero-is-not-no-cap 'FLEET_FORGE_WALL_MIN=00' 3600 1
 
 # --- the predicate ------------------------------------------------------------
 pred() {  # $1 rc $2 elapsed $3 cap $4 want (killed|not)
@@ -107,11 +140,17 @@ if bwrap --bind / / --dev /dev --die-with-parent --unshare-pid --proc /proc -- t
   how="bwrap with a pid namespace, as the Forge's mask"
   cmd=(bwrap --bind / / --dev /dev --die-with-parent --unshare-pid --proc /proc -- bash -c "$inner")
 else
-  how="NO bwrap here (nested sandbox): plain child, the KILL path"
-  cmd=(bash -c "$inner")
+  # No grandchild here: --foreground makes timeout signal its direct child
+  # only, so without a namespace a grandchild outlives the kill (that is the
+  # control arm's whole point) and this arm could never pass with one.
+  how="NO bwrap on this host: a plain TERM-ignoring child, the KILL path"
+  cmd=(bash -c "trap '' TERM; exec -a ${tag}-c sleep 300")
 fi
 s=$(date +%s)
-forge_wall_run 2 2 "${cmd[@]}" & runner=$!
+# Under an outer bound that sends KILL (the Warden, finding 3): a launcher whose
+# forge_wall_run does not cap would otherwise hold this case for the child's
+# whole 300 s before failing.
+timeout -s KILL 30 bash -c ". '$fns'; forge_wall_run 2 2 \"\$@\"" _ "${cmd[@]}" & runner=$!
 sleep 1
 alive="$(count_tag "$tag")"
 wait "$runner"; rc=$?
@@ -128,7 +167,8 @@ else bad "live ($how): killed at the cap" "exit $rc after ${el}s, $left survivor
 if [ "${how#bwrap}" != "$how" ]; then
   tag3="fwh$$n"
   inner3="trap '' TERM; (trap '' TERM; exec -a ${tag3}-gc sleep 300) & exec -a ${tag3}-c sleep 300"
-  forge_wall_run 2 2 bwrap --bind / / --dev /dev --die-with-parent -- bash -c "$inner3" >/dev/null 2>&1
+  # bounded like the case above, so a launcher that does not cap fails in seconds
+  timeout -s KILL 30 bash -c ". '$fns'; forge_wall_run 2 2 \"\$@\"" _ bwrap --bind / / --dev /dev --die-with-parent -- bash -c "$inner3" >/dev/null 2>&1
   sleep 1; left3="$(count_tag "$tag3")"
   if [ "$left3" -ge 1 ]; then ok "control: WITHOUT a pid namespace the same kill leaves $left3 survivor(s), which is what the namespace prevents"
   else bad "control: without a pid namespace the same kill leaves survivors" "found 0: the namespace case above no longer discriminates"; fi

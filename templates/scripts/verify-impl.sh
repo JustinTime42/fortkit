@@ -747,8 +747,8 @@ run_step forge-refresh-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" b
 # forge-wallclock-harness (fortkit-i71p.1): the wall-clock cap on a Forge
 # session. Runs the launcher's own three functions, kills a TERM-ignoring child
 # and grandchild at a 2 s cap and counts survivors, with a control arm showing
-# that the same kill without a pid namespace leaves one. Inside a seat mask it
-# runs the kill without bwrap and says so.
+# that the same kill without a pid namespace leaves one. Nested bwrap starts
+# inside this fort's seat masks, so the same path runs there.
 run_step forge-wallclock-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" bash "$(harness_path forge-wallclock-harness)"
 # The airlock harness (Proofdelve ForgeOs-x6hq, Proofdelve ForgeOs-5fyc) drives fort/scripts/airlock.sh
 # against a fixture fort under AIRLOCK_ROOT: a completed operation announces

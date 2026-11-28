@@ -689,10 +689,20 @@ forge_wall_cap_s() {  # $1 fleet.conf -> prints the cap in SECONDS; never fails,
     m=60
   }
   case "$m" in
-    ''|*[!0-9]*|0)
+    ''|*[!0-9]*)
       echo "--- forge.sh: WARNING FLEET_FORGE_WALL_MIN='$m' is not a positive whole number of minutes; using 60 (a bad value never removes the cap)" >&2
       m=60 ;;
   esac
+  # BASE TEN, SAID OUT LOUD (the Warden, finding 1 on d859d1b). Bash reads a
+  # leading zero as octal: 08 was an arithmetic error that left the cap EMPTY
+  # with no warning, so timeout refused and no session started; 010 was eight
+  # minutes. 10# reads the digits as written, and a value of zero, however it
+  # is spelled, is refused like any other bad value.
+  m="$((10#$m))"
+  if [ "$m" -eq 0 ]; then
+    echo "--- forge.sh: WARNING FLEET_FORGE_WALL_MIN is zero; using 60 (a bad value never removes the cap)" >&2
+    m=60
+  fi
   printf '%s' "$((m * 60))"
 }
 forge_wall_run() {  # $1 cap seconds, $2 kill grace seconds, rest: the command
@@ -1100,7 +1110,7 @@ wall_elapsed=$(( $(date +%s) - wall_start ))
 if forge_wall_killed "$rc" "$wall_elapsed" "$wall_cap_s"; then
   wall_killed=true
   echo "--- forge.sh: the session on $bead was KILLED at the wall-clock cap after $((wall_elapsed / 60)) min (cap $((wall_cap_s / 60)) min, FLEET_FORGE_WALL_MIN). Exit $rc. Whatever it was doing did not finish."
-  "$emit" incident "Forge session on $bead was KILLED at the wall-clock cap after $((wall_elapsed / 60)) min (cap $((wall_cap_s / 60)) min, FLEET_FORGE_WALL_MIN): whatever it was doing did not finish, and a verifier it started was killed with it" \
+  "$emit" incident "Forge session on $bead was KILLED at the wall-clock cap after $((wall_elapsed / 60)) min (cap $((wall_cap_s / 60)) min, FLEET_FORGE_WALL_MIN): whatever it was doing did not finish, and any verifier it started was killed with it" \
     -a kethra -s forge -t "$bead" -p "{\"exit\":$rc,\"elapsed_s\":$wall_elapsed,\"cap_s\":$wall_cap_s,\"wall_killed\":true}" || true
 fi
 rm -f "$promptfile"
@@ -1113,7 +1123,7 @@ if [ "${FORGE_SMOKE:-0}" = "1" ]; then
     "$emit" incident "Forge smoke on $bead is INCOMPLETE and measured nothing for probes [${smoke_missing# }]$([ "$smoke_complete" -ne 1 ] && echo ' and never printed FORGE-SMOKE-COMPLETE'): do not read this run as a boundary pass (codex exit $rc)" \
       -a kethra -s forge -t "$bead" -p "{\"exit\":$rc,\"log\":\"/tmp/forge-$suffix.log\",\"smoke_incomplete\":true,\"missing\":\"${smoke_missing# }\"}" || true
     rc=66
-    "$emit" session.end "the Forge's smoke-test on $bead ended INCOMPLETE (exit $rc)" -a kethra -s forge -t "$bead" -p "{\"exit\":$rc,\"log\":\"/tmp/forge-$suffix.log\",\"smoke_incomplete\":true}" || true
+    "$emit" session.end "the Forge's smoke-test on $bead ended INCOMPLETE (exit $rc)" -a kethra -s forge -t "$bead" -p "{\"exit\":$rc,\"log\":\"/tmp/forge-$suffix.log\",\"smoke_incomplete\":true,\"wall_killed\":${wall_killed:-false}}" || true
     bd -C "$root" comment "$bead" --file <(printf 'forge.sh SMOKE %s (%s) INCOMPLETE: probes [%s] never reported%s. Not a boundary pass (Proofdelve ForgeOs-pwu6). Transcript tail:\n\n' "$bead" "$model" "${smoke_missing# }" "$([ "$smoke_complete" -ne 1 ] && echo ', FORGE-SMOKE-COMPLETE absent')"; tail -60 "/tmp/forge-$suffix.log") --actor kethra 2>/dev/null \
       || echo "--- forge.sh: WARNING could not attach transcript to $bead"
     echo "--- forge.sh: SMOKE INCOMPLETE -- exit 66. A smoke that did not report is not a pass."
