@@ -1,3 +1,5 @@
+> **RETIRED 2026-11-27** by the Overseer's decision (recorded on `fortkit-awlc`: "3. retire"), moved here from `docs/specs/law.md` by the Regent. It was never built. It answered a charter that had grown to 4,513 words of corrections nested inside the clauses they corrected; the re-founding of 2026-11-18 rewrote the charter and removed that. One idea in it is kept as a note on `fortkit-i71p`: emit an event when a rule fires, so a rule that never fires can be retired on evidence. Kept as a record; nothing below was edited.
+
 # The law ledger — the charter becomes a constitution and a corpus
 
 Status: DRAFT — pending Overseer approval on fortkit-gbhk.2.
