@@ -33,10 +33,13 @@ ok()  { echo "  PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1${2:+ -- $2}"; fail=$((fail + 1)); }
 [ -f "$launcher" ] || { echo "HARNESS REFUSES: no launcher at $launcher"; exit 3; }
 work="$(mktemp -d)"
-reap_tagged() {  # kill every process whose argv0 starts with this run's tag prefix
-  python3 - "fwh$$" <<'PY'
+reap_tagged() {  # kill every process whose argv0 carries one of THIS run's three tags
+  # The whole tag, letter included, and the dash after it: a bare pid prefix
+  # (fwh123) would also match another run whose pid is 1234 (the Warden,
+  # finding 2 on 521676d).
+  python3 - "fwh$$x-" "fwh$$n-" "fwh$$k-" <<'PY'
 import os, signal, sys
-tag = sys.argv[1]
+tag = tuple(sys.argv[1:])
 for p in os.listdir('/proc'):
     if not p.isdigit():
         continue
@@ -62,6 +65,8 @@ else bad "the session launch runs under the cap" "capped=$n_capped bare=$n_bare 
 if grep -q 'incident "Forge session on \$bead was KILLED at the wall-clock cap' "$launcher" \
    && grep -q 'wall_killed\\":true' "$launcher"; then ok "a cap kill emits an incident naming the bead, elapsed time and cap"
 else bad "a cap kill emits an incident naming the bead, elapsed time and cap"; fi
+if grep 'session.end "the Forge.s smoke-test on \$bead ended INCOMPLETE' "$launcher" | grep -q 'wall_killed'; then ok "the smoke's INCOMPLETE session.end carries wall_killed"
+else bad "the smoke's INCOMPLETE session.end carries wall_killed"; fi
 if grep -q 'session.end "the Forge.s session on \$bead ended (exit \$rc)" -a kethra -s forge' "$launcher" \
    && grep 'session.end "the Forge.s session on \$bead ended (exit \$rc)"' "$launcher" | grep -q 'wall_killed'; then ok "session.end carries wall_killed"
 else bad "session.end carries wall_killed"; fi
@@ -104,6 +109,11 @@ cap_case conf-that-fails-warns 'FLEET_FORGE_WALL_MIN=45; false' 3600 1
 cap_case leading-zero-08-is-eight 'FLEET_FORGE_WALL_MIN=08' 480 0
 cap_case leading-zero-010-is-ten 'FLEET_FORGE_WALL_MIN=010' 600 0
 cap_case double-zero-is-not-no-cap 'FLEET_FORGE_WALL_MIN=00' 3600 1
+# A value too long for 64-bit arithmetic (the Warden, finding 1 on 521676d):
+# 19 digits wrapped to zero, which removed the cap.
+cap_case nineteen-digits-is-not-no-cap 'FLEET_FORGE_WALL_MIN=9223372036854775808' 3600 1
+cap_case seven-digits-is-refused 'FLEET_FORGE_WALL_MIN=1000000' 3600 1
+cap_case six-digits-is-taken 'FLEET_FORGE_WALL_MIN=000090' 5400 0
 
 # --- the predicate ------------------------------------------------------------
 pred() {  # $1 rc $2 elapsed $3 cap $4 want (killed|not)

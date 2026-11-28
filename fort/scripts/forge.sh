@@ -693,6 +693,14 @@ forge_wall_cap_s() {  # $1 fleet.conf -> prints the cap in SECONDS; never fails,
       echo "--- forge.sh: WARNING FLEET_FORGE_WALL_MIN='$m' is not a positive whole number of minutes; using 60 (a bad value never removes the cap)" >&2
       m=60 ;;
   esac
+  # NO MORE THAN SIX DIGITS (the Warden, finding 1 on 521676d). Bash arithmetic
+  # is 64-bit and wraps: a 19-digit value came out as zero, which REMOVED the
+  # cap, or negative, which stopped every session. Six digits is almost two
+  # years of minutes; anything longer is a mistake, not a setting.
+  if [ "${#m}" -gt 6 ]; then
+    echo "--- forge.sh: WARNING FLEET_FORGE_WALL_MIN has ${#m} digits; using 60 (a bad value never removes the cap)" >&2
+    m=60
+  fi
   # BASE TEN, SAID OUT LOUD (the Warden, finding 1 on d859d1b). Bash reads a
   # leading zero as octal: 08 was an arithmetic error that left the cap EMPTY
   # with no warning, so timeout refused and no session started; 010 was eight
