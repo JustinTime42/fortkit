@@ -663,6 +663,50 @@ promptfile=""
 # shellcheck source=fort/scripts/lib/session-reap.sh
 source "$root/fort/scripts/lib/session-reap.sh"
 session_launched=0; leftovers_reaped=0
+# THE WALL-CLOCK CAP ON A FORGE SESSION (fortkit-i71p.1, 2026-11-27; brought from
+# Scionhall, scionhall-7cl.120). Nothing bounded a Forge session but the seat
+# itself, and an unattended seat that loops holds a Forge slot and a worktree
+# until a person notices. FLEET_FORGE_WALL_MIN in fleet.conf, default 60.
+# MEASURED BEFORE CHOOSING 60, from session.start/session.end pairs since
+# October: this fort, 46 sessions, p50 6.7 min, p99 and max 12.5; the fort this
+# machinery came from, 2266 sessions, p50 11.2, p99 33.6, max 52.6, one over 45.
+# So 60 is nearly five times this fort's longest session, and a fort with
+# larger beads should set its own.
+# HOW IT KILLS, measured 2026-11-27 on this fort's mask: timeout sends TERM to
+# bwrap. WITHOUT a pid namespace two of three tagged processes survived the kill
+# (a grandchild, and a child ignoring TERM). WITH --unshare-pid, which the lib
+# now gives the Forge's mask, none did: the whole namespace goes with bwrap. A
+# child that outlives TERM is KILLed after the grace (exit 137).
+# --foreground keeps an attended run's Ctrl-C reaching the session, as before.
+# Three functions so scripts/forge-wallclock-harness.sh can run the shipped code.
+forge_wall_cap_s() {  # $1 fleet.conf -> prints the cap in SECONDS; never fails, never prints 0
+  local m
+  # shellcheck source=/dev/null
+  m="$( (. "$1" >/dev/null 2>&1 && printf '%s' "${FLEET_FORGE_WALL_MIN:-60}") 2>/dev/null)" || {
+    # A conf that exists and fails to source may have set a valid value this
+    # path drops; say so. An absent conf is the plain default.
+    [ -f "$1" ] && echo "--- forge.sh: WARNING FLEET_FORGE_WALL_MIN could not be read: $1 did not source cleanly; using 60 (a bad conf never removes the cap)" >&2
+    m=60
+  }
+  case "$m" in
+    ''|*[!0-9]*|0)
+      echo "--- forge.sh: WARNING FLEET_FORGE_WALL_MIN='$m' is not a positive whole number of minutes; using 60 (a bad value never removes the cap)" >&2
+      m=60 ;;
+  esac
+  printf '%s' "$((m * 60))"
+}
+forge_wall_run() {  # $1 cap seconds, $2 kill grace seconds, rest: the command
+  local cap="$1" grace="$2"; shift 2
+  timeout --foreground --kill-after="$grace" "$cap" "$@"
+}
+forge_wall_killed() {  # $1 rc, $2 elapsed seconds, $3 cap seconds -> 0 when the cap ended the session
+  # 124 is timeout's TERM, 137 its KILL. Elapsed time is checked too, so a
+  # session that exits 124 or 137 on its own before the cap is not a cap kill.
+  case "$1" in
+    124|137) [ "$2" -ge "$3" ] ;;
+    *) return 1 ;;
+  esac
+}
 forge_reap_leftovers() {
   [ "$session_launched" = 1 ] && [ "$leftovers_reaped" = 0 ] || return 0
   leftovers_reaped=1
@@ -1008,8 +1052,12 @@ set +e
 # network; the bwrap mask above still masks every secret at the inode.
 codex_sandbox=workspace-write
 [ "$(fort_posture "$root")" = secrets-only ] && codex_sandbox=danger-full-access
+# The cap is read and the clock started here, ABOVE session_launched: that flag
+# sits directly above the launch line on purpose (session-reap-harness 10c).
+wall_cap_s="$(forge_wall_cap_s "$root/fort/scripts/fleet.conf")"
+wall_start="$(date +%s)"; wall_killed=false
 session_launched=1
-(cd "$wt" && bwrap "${mask[@]}" -- codex exec --sandbox "$codex_sandbox" \
+(cd "$wt" && forge_wall_run "$wall_cap_s" 60 bwrap "${mask[@]}" -- codex exec --sandbox "$codex_sandbox" \
   -c "projects.\"$wt\".trust_level=\"trusted\"" \
   -c 'default_permissions="guarded"' \
   -c "permissions.guarded.filesystem=$deny_table" \
@@ -1025,6 +1073,13 @@ session_launched=1
   - < "$promptfile" 2>&1) | tee "/tmp/forge-$suffix.log" | tail -30
 rc=${PIPESTATUS[0]}
 set -e
+wall_elapsed=$(( $(date +%s) - wall_start ))
+if forge_wall_killed "$rc" "$wall_elapsed" "$wall_cap_s"; then
+  wall_killed=true
+  echo "--- forge.sh: the session on $bead was KILLED at the wall-clock cap after $((wall_elapsed / 60)) min (cap $((wall_cap_s / 60)) min, FLEET_FORGE_WALL_MIN). Exit $rc. Whatever it was doing did not finish."
+  "$emit" incident "Forge session on $bead was KILLED at the wall-clock cap after $((wall_elapsed / 60)) min (cap $((wall_cap_s / 60)) min, FLEET_FORGE_WALL_MIN): whatever it was doing did not finish, and a verifier it started was killed with it" \
+    -a {{FORGE_ID}} -s forge -t "$bead" -p "{\"exit\":$rc,\"elapsed_s\":$wall_elapsed,\"cap_s\":$wall_cap_s,\"wall_killed\":true}" || true
+fi
 rm -f "$promptfile"
 forge_reap_leftovers   # Proofdelve ForgeOs-ab495: before the stamp and the WIP rescue, so nothing of the session's is still writing
 if [ "${FORGE_SMOKE:-0}" = "1" ]; then
@@ -1075,7 +1130,7 @@ else
     "$emit" progress "forge.sh rescued uncommitted work on $bead as a WIP commit ($wip_files tracked file(s), at session end); it is NOT the Forge's finished work (Proofdelve ForgeOs-gvhhk)" -a {{FORGE_ID}} -s forge -t "$bead" -p "{\"wipRescued\":true,\"files\":$wip_files,\"when\":\"end\"}" || true
   fi
 fi
-"$emit" session.end "the Forge's session on $bead ended (exit $rc)" -a {{FORGE_ID}} -s forge -t "$bead" -p "{\"exit\":$rc,\"log\":\"/tmp/forge-$suffix.log\"}" || true
+"$emit" session.end "the Forge's session on $bead ended (exit $rc)" -a {{FORGE_ID}} -s forge -t "$bead" -p "{\"exit\":$rc,\"log\":\"/tmp/forge-$suffix.log\",\"wall_killed\":${wall_killed:-false}}" || true
 # Probe/session transcripts must survive in the record, not only in /tmp
 # (Warden finding 5): attach the tail to the bead so a reviewer can read the
 # evidence rather than take the run on faith.

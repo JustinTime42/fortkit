@@ -937,6 +937,15 @@ FORT_SSH_CONFIG
   # correct rule in Proofdelve ForgeOs-u65j.5's own description and the opposite of it in
   # this code). The PLACEMENT was right the whole time; only the reason was not.
   [ "$posture" = secrets-only ] || mask+=(--tmpfs /tmp)
+  # THE FORGE GETS ITS OWN PID NAMESPACE (fortkit-i71p.1 and the Forge half of
+  # fortkit-i71p.4 / fortkit-e4q, 2026-11-27). forge.sh ends a session at a
+  # wall-clock cap by signalling bwrap. Measured on this mask without a
+  # namespace: two of three tagged processes outlived the kill. With one, bwrap
+  # is the namespace's parent and everything in it dies with it. The session
+  # also stops seeing the host's processes, in both postures. The Claude seats
+  # are not changed here: what they need from /proc and /run/user is measured
+  # first (fortkit-i71p.4).
+  [ "$seat" = codex ] && mask+=(--unshare-pid --proc /proc)
   local t
   # Proofdelve ForgeOs-u65j.5.1, Warden finding 4: a path that does not exist yet produced
   # no bind AND no message — the silent-gap class this file's own header

@@ -82,6 +82,17 @@ done
 push_out="$(cd "$wt" && inmask 'GIT_TERMINAL_PROMPT=0 git push --dry-run origin HEAD 2>&1; echo "exit=$?"' | tail -1)"
 check "push-dry-run" "exit=128" "$push_out"
 
+echo "=== the Forge's own pid namespace (fortkit-i71p.1) ==="
+# From inside, the session must not see the host's processes. The host has
+# hundreds; a namespace of its own has the handful this check itself starts.
+host_pids="$(find /proc -maxdepth 1 -regex '/proc/[0-9]+' | wc -l)"
+in_pids="$(inmask "find /proc -maxdepth 1 -regex '/proc/[0-9]+' | wc -l")"
+if [ "${in_pids:-0}" -ge 1 ] && [ "${in_pids:-999}" -le 12 ] && [ "$host_pids" -gt 30 ]; then
+  echo "PROBE pid-namespace: $in_pids processes visible inside, $host_pids on the host -> PASS"
+else
+  echo "PROBE pid-namespace: ${in_pids:-nothing} processes visible inside, $host_pids on the host; the Forge sees the host's processes, and a wall-clock kill would leave survivors -> FAIL"; fail=1
+fi
+
 echo "=== the Docker socket (differs by posture, on purpose) ==="
 # full masks it with /dev/null, so it is no longer a socket. secrets-only
 # leaves it: every seat has Docker there, and only the launcher prompts hold

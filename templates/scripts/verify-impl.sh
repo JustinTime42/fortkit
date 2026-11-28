@@ -744,6 +744,12 @@ run_step supervisor-harness env SUPERVISOR_SH="$repo_root/fort/scripts/fleet-sup
 # itself, root-repointed and truncated at the refresh block, against git fixtures.
 # Its subject comes via FORGE_SH, the same shape as FLEET_SH above.
 run_step forge-refresh-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" bash "$(harness_path forge-refresh-harness)"
+# forge-wallclock-harness (fortkit-i71p.1): the wall-clock cap on a Forge
+# session. Runs the launcher's own three functions, kills a TERM-ignoring child
+# and grandchild at a 2 s cap and counts survivors, with a control arm showing
+# that the same kill without a pid namespace leaves one. Inside a seat mask it
+# runs the kill without bwrap and says so.
+run_step forge-wallclock-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" bash "$(harness_path forge-wallclock-harness)"
 # The airlock harness (Proofdelve ForgeOs-x6hq, Proofdelve ForgeOs-5fyc) drives fort/scripts/airlock.sh
 # against a fixture fort under AIRLOCK_ROOT: a completed operation announces
 # itself under the category its table declares, a failed one does not, and a
