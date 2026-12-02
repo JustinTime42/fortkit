@@ -14,7 +14,8 @@
 # session, so this script cannot afford that contract. Proposed as the hardening
 # for the fort emitters too: fortkit-iqp. AS OF 2026-12-02 (fortkit-i71p.2)
 # Manyhalls's own fort/scripts/emit.sh and the factory template resolve from
-# their own location as well. The other forts' emitters still resolve from $PWD.
+# their own location as well, as Scionhall's has since scionhall-7cl.60.
+# Proofdelve's, Farlantern's and plot's still resolve from $PWD.
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then

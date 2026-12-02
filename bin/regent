@@ -206,6 +206,8 @@ fi
 if [ "$brief_only" = "1" ]; then echo "$BRIEF"; exit 0; fi
 
 # ------------------------------------------------------------ proclamation ---
+# EXCEPT IN MANYHALLS since 2026-12-02 (fortkit-i71p.2, whose emitter resolves
+# from its own location), a fort's
 # emit.sh resolves its target stream from the CURRENT WORKING DIRECTORY (it walks
 # git's common dir so a worktree still appends to its main repo's stream). So a
 # cross-fort caller must cd into the fort first: invoking $repo/fort/scripts/emit.sh

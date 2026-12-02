@@ -61,6 +61,9 @@ case_ "a symlink to A's emitter, outside any repository, called from inside B wr
 # send A's line to B, and a relative one must not send it to the fallback.
 case_ "GIT_DIR naming B's repository does not send A's line to B" "$work/A" "$work/A/fort/scripts/emit.sh" t6 "$work/A" "$work/B" "GIT_DIR=$work/B/.git"
 case_ "a relative GIT_DIR does not send A's line to the fallback" "$work/A" "$work/A/fort/scripts/emit.sh" t7 "$work/A" "$work/B" "GIT_DIR=.git"
+# GIT_COMMON_DIR on its own redirects too (the Warden, finding 1 on 935d742: an
+# emitter that kept it passed every case above and wrote into B).
+case_ "GIT_COMMON_DIR naming B's repository does not send A's line to B" "$work/A" "$work/A/fort/scripts/emit.sh" t8 "$work/A" "$work/B" "GIT_COMMON_DIR=$work/B/.git"
 if [ -z "$(ls -A "$work/A-wt/fort/events" 2>/dev/null)" ]; then echo "  PASS  the worktree's own events dir stays empty"; pass=$((pass+1))
 else echo "  FAIL  an event landed in the worktree's own events dir"; fail=$((fail+1)); fi
 echo "RESULT $target : $pass pass / $fail fail"
