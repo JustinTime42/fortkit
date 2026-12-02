@@ -1,0 +1,3 @@
+{"ts":"2026-12-01T05:00:07-09:00","actor":"halric","seat":"herald","category":"session.start","target":null,"detail":"Halric begins the daily run (opus)","payload":{"model":"opus","mode":"daily"}}
+{"ts":"2026-12-01T05:01:06-09:00","actor":"halric","seat":"herald","category":"session.end","target":null,"detail":"Herald 2026-12-01: zero-valid morning, report filed; Kithmason absent 7th run; Proofdelve npmAuditClean flipped false on unchanged commit","payload":{"drafts":0}}
+{"ts":"2026-12-01T05:01:13-09:00","actor":"halric","seat":"herald","category":"session.end","target":null,"detail":"Halric's daily run ended (exit 0); report filed","payload":{"exit":0,"mode":"daily","report":"/home/justin/Documents/Obsidian Vault/herald/reports/2026-12-01.md","report_filed":true}}
