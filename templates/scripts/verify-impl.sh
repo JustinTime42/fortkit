@@ -758,6 +758,12 @@ run_step forge-wallclock-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh"
 # repointed into a fixture sink. A line in the sink, or missing from the
 # fixture fort's own stream, is a failure. It never reads the live stream.
 run_step emit-harness bash "$(harness_path emit-harness)" "$repo_root/fort/scripts/emit.sh"
+
+# mask-env-harness (fortkit-i71p.3): no model credential and no model endpoint
+# in the launching shell reaches a seat. Exports decoys, runs the shipped
+# mask_env for both seat types, reads the argv it builds and the environment
+# inside a real bwrap started with it.
+run_step mask-env-harness bash "$(harness_path mask-env-harness)" "$repo_root/fort/scripts/lib/seat-sandbox.sh"
 # The airlock harness (Proofdelve ForgeOs-x6hq, Proofdelve ForgeOs-5fyc) drives fort/scripts/airlock.sh
 # against a fixture fort under AIRLOCK_ROOT: a completed operation announces
 # itself under the category its table declares, a failed one does not, and a

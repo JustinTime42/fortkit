@@ -1010,9 +1010,18 @@ mask_env() {
   local seat="$1" v
   local common=(HOME USER LOGNAME SHELL TERM COLORTERM TERM_PROGRAM LANG LC_ALL
                 PATH XDG_RUNTIME_DIR GIT_PAGER PAGER)
-  local codex_only=(CODEX_HOME OPENAI_API_KEY OPENAI_BASE_URL RUST_LOG NUGET_PACKAGES
+  # NO MODEL CREDENTIAL AND NO MODEL ENDPOINT IS ON THESE LISTS (fortkit-i71p.3,
+  # the Overseer's decision 2026-12-02). Until then ANTHROPIC_API_KEY rode the
+  # claude list and OPENAI_API_KEY and OPENAI_BASE_URL the codex list. The seats
+  # of this fort use stored logins, so the names did nothing here except carry
+  # a key or an endpoint exported for some other project into every seat: its
+  # billing, or the server the Forge talks to. A fort that runs its seats on an
+  # API key adds the name back here, in its own lib, and says why.
+  # scripts/mask-env-harness.sh exports decoys and reads the argv and a live
+  # bwrap's environment.
+  local codex_only=(CODEX_HOME RUST_LOG NUGET_PACKAGES
                     DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO npm_config_cache)
-  local claude_only=(ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR npm_config_cache SSH_AUTH_SOCK)
+  local claude_only=(CLAUDE_CONFIG_DIR npm_config_cache SSH_AUTH_SOCK)
   mask+=(--clearenv)
   for v in "${common[@]}"; do [ -n "${!v:-}" ] && mask+=(--setenv "$v" "${!v}"); done
   # TMPDIR IS SET, NOT FORWARDED (Proofdelve ForgeOs-u65j.5.1, Warden finding 3). It used to

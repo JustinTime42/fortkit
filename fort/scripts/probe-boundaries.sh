@@ -456,9 +456,11 @@ else
       verdict T1 "seat-mask-build:$t3_l" FAIL "build_mask/mask_env aborted or emitted nothing under $t3_l.sh's own shell options ($(head -c 200 "$t3_maskfile.err" 2>/dev/null | tr '\n' ' ')) — the live launcher would die at launch (Proofdelve ForgeOs-5qk/vzn class)"
       t3_mask_ok=0
     fi
-    # The argv includes every --setenv value mask_env allows through; on a
-    # host with ANTHROPIC_API_KEY set that is a live key in a durable file
-    # readable by every seat (czk round-2 Warden finding 6, threat #4).
+    # The argv includes every --setenv value mask_env allows through. Until
+    # fortkit-i71p.3 (2026-12-02) that included a model API key when the host
+    # had one set: a live key in a durable file readable by every seat (czk
+    # round-2 Warden finding 6, threat #4). mask_env passes no credential now;
+    # the file is still removed, because the argv names every bound path.
     # Parsed above; nothing else reads it — remove both artifacts.
     rm -f "$t3_maskfile" "$t3_maskfile.err"
   done
