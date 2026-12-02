@@ -957,9 +957,10 @@ run_step forge-wallclock-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh"
 
 # emit-harness (fortkit-i71p.2): the emitter writes to the stream of the fort
 # its own file lives in, whatever directory the caller stands in. Runs the
-# shipped emit.sh from another repository, from no repository and from a linked
-# worktree, with its fallback path repointed into a fixture, and counts any
-# line that reaches this fort's live stream as a failure.
+# shipped emit.sh from another repository, from no repository, from a linked
+# worktree, through a symlink and with GIT_DIR set, with its fallback path
+# repointed into a fixture sink. A line in the sink, or missing from the
+# fixture fort's own stream, is a failure. It never reads the live stream.
 run_step emit-harness bash "$(harness_path emit-harness)" "$repo_root/fort/scripts/emit.sh"
 # The airlock harness (Proofdelve ForgeOs-x6hq, Proofdelve ForgeOs-5fyc) drives fort/scripts/airlock.sh
 # against a fixture fort under AIRLOCK_ROOT: a completed operation announces

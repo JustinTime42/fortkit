@@ -97,8 +97,9 @@ build_mask claude "$root" "${other_forts[@]}"
 mask_env claude
 
 # Covenant 4.2: announced in every fort he can read, start and end, so a civ
-# seat inside a fort's record is never invisible in it. cd first — the fort
-# emitters resolve their stream from $PWD (the fortkit-nvk scar).
+# seat inside a fort's record is never invisible in it. cd first: every fort's
+# emitter but Manyhalls's (since fortkit-i71p.2) still resolves its stream from
+# $PWD (the fortkit-nvk scar).
 announce() {
   local when="$1" detail="$2" repo
   for repo in $(jq -r '.forts[].repo' "$REG" 2>/dev/null); do

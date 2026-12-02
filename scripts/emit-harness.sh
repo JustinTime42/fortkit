@@ -37,8 +37,10 @@ mkrepo() {  # $1 dir: a git repo carrying the emitter under test
 mkrepo "$work/A"; mkrepo "$work/B"
 git -C "$work/A" worktree add -q --detach "$work/A-wt" >/dev/null 2>&1
 count() { cat "$1"/fort/events/*.jsonl 2>/dev/null | grep -c "\"detail\":\"$2\"" ; }
-case_() {  # $1 name, $2 cwd, $3 emitter path, $4 tag, $5 repo that must hold it, $6 repo that must not
-  ( cd "$2" && "$3" probe.harness "$4" -a harness-test >/dev/null 2>&1 )
+case_() {  # $1 name, $2 cwd, $3 emitter path, $4 tag, $5 repo that must hold it, $6 repo that must not, $7.. env assignments
+  local c_name="$1" c_cwd="$2" c_emit="$3" c_tag="$4" c_in="$5" c_out="$6"; shift 6
+  ( cd "$c_cwd" && env "$@" "$c_emit" probe.harness "$c_tag" -a harness-test >/dev/null 2>&1 )
+  set -- "$c_name" "$c_cwd" "$c_emit" "$c_tag" "$c_in" "$c_out"
   local in out; in="$(count "$5" "$4")"; out="$(count "$6" "$4")"
   local sunk; sunk="$(count "$work/sink" "$4")"
   [ "$sunk" = 0 ] || out="$out (and $sunk in the fallback sink)"
@@ -50,6 +52,15 @@ case_ "A's emitter called from inside B writes A's stream, not B's" "$work/B" "$
 case_ "A's worktree copy called from inside B writes A's MAIN stream" "$work/B" "$work/A-wt/fort/scripts/emit.sh" t2 "$work/A" "$work/B"
 case_ "A's emitter called from a non-repo directory writes A's stream" "$work" "$work/A/fort/scripts/emit.sh" t3 "$work/A" "$work/B"
 case_ "A's emitter called from inside A writes A's stream (vacuity control)" "$work/A" "$work/A/fort/scripts/emit.sh" t4 "$work/A" "$work/B"
+# Through a symlink that sits outside any repository (the Warden, finding 2 on
+# 2b10f27): the one case readlink -f is there for. Without it the emitter asks
+# git about the link's directory, finds no repository and takes the fallback.
+mkdir -p "$work/links"; ln -s "$work/A/fort/scripts/emit.sh" "$work/links/emit.sh"
+case_ "a symlink to A's emitter, outside any repository, called from inside B writes A's stream" "$work/B" "$work/links/emit.sh" t5 "$work/A" "$work/B"
+# The caller's git variables (the Warden, finding 3): GIT_DIR naming B must not
+# send A's line to B, and a relative one must not send it to the fallback.
+case_ "GIT_DIR naming B's repository does not send A's line to B" "$work/A" "$work/A/fort/scripts/emit.sh" t6 "$work/A" "$work/B" "GIT_DIR=$work/B/.git"
+case_ "a relative GIT_DIR does not send A's line to the fallback" "$work/A" "$work/A/fort/scripts/emit.sh" t7 "$work/A" "$work/B" "GIT_DIR=.git"
 if [ -z "$(ls -A "$work/A-wt/fort/events" 2>/dev/null)" ]; then echo "  PASS  the worktree's own events dir stays empty"; pass=$((pass+1))
 else echo "  FAIL  an event landed in the worktree's own events dir"; fail=$((fail+1)); fi
 echo "RESULT $target : $pass pass / $fail fail"

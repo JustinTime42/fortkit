@@ -49,10 +49,16 @@ fi
 # oldest recorded incident in this civilization (fortkit-nvk) and it recurred
 # on 2026-10-02. Asking git about this file's own directory still gives the
 # MAIN repo root when the copy that runs is in a linked worktree.
+# THE CALLER'S GIT VARIABLES ARE DROPPED for this one question (the Warden,
+# finding 3 on 2b10f27): with GIT_DIR exported, git answers about that
+# repository whatever -C says. Measured by her: an absolute GIT_DIR naming
+# another fort sent this fort's line there, and a relative one sent it to the
+# fallback. Nothing in this fort exports them; a git hook would.
 # scripts/emit-harness.sh runs this file from another repository, from a
-# directory that is no repository, and from a worktree.
+# directory that is no repository, from a worktree, through a symlink, and
+# with GIT_DIR naming another repository.
 here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-gitcommon=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "/home/justin/dev/fortkit/.git")
+gitcommon=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "/home/justin/dev/fortkit/.git")
 mainroot="$(cd "$(dirname "$gitcommon")" && pwd)"
 dir="$mainroot/fort/events"
 mkdir -p "$dir"

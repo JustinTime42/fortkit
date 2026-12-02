@@ -4,15 +4,17 @@
 # Usage: emit.sh <category> <detail> [-a actor] [-s seat] [-t target] [-p payload-json] [-T iso-timestamp]
 #
 # THIS SCRIPT RESOLVES ITS TARGET STREAM FROM ITS OWN LOCATION, NOT FROM THE
-# CALLER'S WORKING DIRECTORY. That is deliberate and it is the difference from
-# fort/scripts/emit.sh, which walks git's common dir from $PWD so a worktree
-# appends to its main repo's stream. That behaviour is right for worktrees and
+# CALLER'S WORKING DIRECTORY. That is deliberate. The fort emitters were
+# written the other way: they walked git's common dir from $PWD so a worktree
+# appends to its main repo's stream. That is right for worktrees and
 # is a trap for any cross-layer caller: invoking a fort's emit.sh from somewhere
 # else writes into the CALLER's fort. It did exactly that for the whole of the
 # Regent's first two days, and two settlements were never told an edict had
-# begun (fortkit-nvk). A civ seat calls into three repositories in a single
+# begun (fortkit-nvk). A civ seat calls into several repositories in a single
 # session, so this script cannot afford that contract. Proposed as the hardening
-# for the fort emitters too: fortkit-iqp.
+# for the fort emitters too: fortkit-iqp. AS OF 2026-12-02 (fortkit-i71p.2)
+# Manyhalls's own fort/scripts/emit.sh and the factory template resolve from
+# their own location as well. The other forts' emitters still resolve from $PWD.
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then

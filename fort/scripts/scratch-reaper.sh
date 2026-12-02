@@ -390,7 +390,8 @@ summary="scratch reaper: $reaped removed, $failed failed; kept $kept_young young
 echo "scratch-reaper.sh: $summary" >&2
 if [ "$dry" = 0 ] && { [ "$reaped" -gt 0 ] || [ "$failed" -gt 0 ]; }; then
   detail="$summary. $(printf '%s; ' "${lines[@]}")"
-  # emit.sh resolves its stream from the working directory (fortkit-nvk).
+  # The cd is from when emit.sh resolved its stream from the working directory
+  # (fortkit-nvk); since fortkit-i71p.2 it resolves from its own location.
   ( cd "$root" && "$emit" progress "$detail" -a fleet -s fleet \
       -p "{\"reaped\":$reaped,\"tmp_removed\":$tmp_removed,\"tmp_freed_kb\":$tmp_freed_kb,\"failed\":$failed,\"absent_dir\":$absent_dir,\"kept_young\":$kept_young,\"kept_live\":$kept_live,\"kept_dirty\":$kept_dirty}" ) || true
 fi

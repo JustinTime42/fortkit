@@ -217,10 +217,11 @@ halt_file="$state/HALT"
 launches=0
 landings=0   # merges this run landed; the supervisor's back-off reads it (Proofdelve ForgeOs-owt37 churn note)
 
-# emit.sh resolves its target stream from the CURRENT WORKING DIRECTORY, so
-# every call is wrapped and cd'd. Calling it from elsewhere writes into whatever
-# fort the caller happens to be standing in — the defect that left two
-# settlements untold an edict had begun for two days (fortkit-nvk).
+# Every call is wrapped and cd'd into the root. Until 2026-12-02 that was what
+# chose the stream: emit.sh resolved it from the CURRENT WORKING DIRECTORY, the
+# defect that left two settlements untold an edict had begun for two days
+# (fortkit-nvk). Since fortkit-i71p.2 emit.sh resolves it from its own location
+# and the cd no longer decides anything. It stays, harmless.
 emit() { ( cd "$root" && "$emit_bin" "$@" ) || true; }
 
 # THE NARRATIVE GOES TO A DURABLE LOG AS WELL AS TO THE TERMINAL

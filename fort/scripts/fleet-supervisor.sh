@@ -461,7 +461,8 @@ echo "fleet-supervisor.sh: started $unit ($why). journalctl --user -u $unit" >&2
 # The run announces fleet.begun itself once it holds the lock; that line cannot
 # say WHO started it, and a pickup nobody launched is the whole point of this
 # file, so the start is recorded beside it under the mechanism's own actor.
-# emit.sh resolves its stream from the working directory (fortkit-nvk).
+# The cd is from when emit.sh resolved its stream from the working directory
+# (fortkit-nvk); since fortkit-i71p.2 it resolves from its own location.
 ( cd "$root" && "$root/fort/scripts/emit.sh" fleet.autostart \
     "Fleet supervisor started $unit: $why and no run was live" \
     -a fleet -s fleet -p "{\"unit\":\"$unit\",\"candidates\":$n,\"reapable\":$reapable}" ) || true
