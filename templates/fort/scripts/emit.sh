@@ -41,9 +41,18 @@ if [ "$#" -ne 0 ]; then
   usage
   exit 2
 fi
-# Resolve the MAIN repo root even when called from a linked worktree.
-gitcommon=$(git rev-parse --git-common-dir 2>/dev/null || echo "{{REPO_PATH}}/.git")
-case "$gitcommon" in /*) :;; *) gitcommon="$(pwd)/$gitcommon";; esac
+# WHICH STREAM: the one of the fort THIS FILE lives in, never the one the
+# caller happens to be standing in (fortkit-i71p.2, 2026-12-02; brought from
+# Scionhall, scionhall-7cl.60). Until this date the emitter asked git about the
+# working directory, so a launcher of this fort started from another fort's
+# directory wrote this fort's citizens into that fort's record. That is the
+# oldest recorded incident in this civilization (fortkit-nvk) and it recurred
+# on 2026-10-02. Asking git about this file's own directory still gives the
+# MAIN repo root when the copy that runs is in a linked worktree.
+# scripts/emit-harness.sh runs this file from another repository, from a
+# directory that is no repository, and from a worktree.
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+gitcommon=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "{{REPO_PATH}}/.git")
 mainroot="$(cd "$(dirname "$gitcommon")" && pwd)"
 dir="$mainroot/fort/events"
 mkdir -p "$dir"

@@ -750,6 +750,13 @@ run_step forge-refresh-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" b
 # that the same kill without a pid namespace leaves one. Nested bwrap starts
 # inside this fort's seat masks, so the same path runs there.
 run_step forge-wallclock-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" bash "$(harness_path forge-wallclock-harness)"
+
+# emit-harness (fortkit-i71p.2): the emitter writes to the stream of the fort
+# its own file lives in, whatever directory the caller stands in. Runs the
+# shipped emit.sh from another repository, from no repository and from a linked
+# worktree, with its fallback path repointed into a fixture, and counts any
+# line that reaches this fort's live stream as a failure.
+run_step emit-harness bash "$(harness_path emit-harness)" "$repo_root/fort/scripts/emit.sh"
 # The airlock harness (Proofdelve ForgeOs-x6hq, Proofdelve ForgeOs-5fyc) drives fort/scripts/airlock.sh
 # against a fixture fort under AIRLOCK_ROOT: a completed operation announces
 # itself under the category its table declares, a failed one does not, and a
