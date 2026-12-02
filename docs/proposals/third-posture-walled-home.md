@@ -1,0 +1,141 @@
+# A third sandbox posture: the walled home
+
+Proposal for the Overseer. Bead `fortkit-i71p.8`. Written 2026-12-02 by the
+Regent (Calder Sealbroken, session 2026-11-22T135150, model fable). Nothing in
+this document is built. Section 7 lists the four decisions that are his.
+
+## 1. Why
+
+Manyhalls has two postures. Both start from the whole machine and subtract.
+
+- `full` binds the home directory read-only, then re-grants what a seat writes.
+  A seat can still READ nearly everything under it.
+- `secrets-only` (what Manyhalls runs) leaves the home directory writable and
+  masks named secrets and other forts.
+
+Measured on 2026-11-24 from a Mayor mask under `secrets-only`, by permission
+test only: `~/.bashrc`, `~/.local/bin`, `~/.config/systemd/user`, and
+Greenlab's capital, ledger and stored logins are writable. Measured today:
+`~/.claude/projects` holds 2.4 GB of session transcripts for 635 project
+directories, and every Manyhalls seat can read and write all of it in both
+postures, because `~/.claude` is granted whole.
+
+A list of things to protect misses whatever nobody thought to list. The third
+posture inverts the rule, as Scionhall's `greenlab_isolate` does: the home
+directory is EMPTY, and a seat sees only what an allowlist puts back.
+
+## 2. The rule
+
+1. `$HOME` is an empty tmpfs.
+2. `build_mask` runs as it does today. Then one filter pass drops every bind
+   whose source is under `$HOME` and is not on the allowlist, whoever added it.
+3. The filter runs again at each launch site, just before `bwrap`, because
+   launchers append binds after `build_mask`.
+4. It fails closed. An option it cannot parse, a base it does not recognise,
+   or a disallowed source that survives returns nonzero, and the launcher
+   starts no seat. (Greenlab's parser and its output check port as they stand.)
+5. `/tmp`, `/var/tmp` and `/run/user/<uid>` are private. Every seat gets its
+   own pid namespace (the Forge already has one since `fortkit-i71p.1`). This
+   also closes the socket census finding (`fortkit-tmym`) and `fortkit-e4q`.
+6. The Docker and Podman sockets are masked, as in `full`. A seat with Docker
+   can mount any host path, so a wall with Docker is not a wall.
+
+## 3. The allowlist for Manyhalls
+
+Read from today's `full` mask (258 argv entries for a Claude seat) and from
+where the toolchains resolve on this host.
+
+| Path | Mode | Who | Why |
+|---|---|---|---|
+| the fort's tree, and its `-worktrees` | as today, with every carve-out | all | the work |
+| `~/.nvm` | read-only | all | node, npm, and the codex CLI live here |
+| `~/.local/bin/bd`, `~/.local/bin/claude`, `~/.local/share/claude` | read-only | all | two binaries, not the directory: `~/.local/bin` also holds the launcher wrappers |
+| `~/.gitconfig`, `~/.gitignore_global` | read-only | all | commits carry the right author |
+| `~/.npm`, `~/.cache` | read-write, FORT-OWNED copies under `~/.local/share/manyhalls/cache` mounted at those paths | all | tool caches; the host's own caches stay out |
+| `~/.local/state/manyhalls-fleet` | read-write | Mayor, Forge, Workbench | the halt file, locks, worker records |
+| `~/.local/state/manyhalls-keep`, `~/.local/state/civ-keep` | read-only | all | the Overseer's signing record |
+| `~/.local/share/manyhalls/warden` | per review, as today | Warden, Mayor | review copies and results |
+| `~/.claude/civilization.json` | read-only | all | the registry |
+| `~/.ssh/known_hosts` | read-only | Mayor | host-key pinning for a push he approved |
+| the ssh-agent socket | the one socket, resurfaced | Mayor | the same push |
+| the runtime's login | see decision 1 | each seat, its own runtime only | the model session |
+
+Absent, and today present: every other repository under `~/dev`, all four
+other forts, Greenlab, `~/.bashrc` and every other startup file, `~/.local/bin`,
+`~/.config` (systemd units, `gh`, the Keep tokens), `~/.azure`, `~/.docker`,
+`~/.ssh` keys, `~/Documents`, the other runtime's login, and other projects'
+transcripts.
+
+## 4. What breaks, and what each costs
+
+- **Docker inside a seat.** Manyhalls has no Docker test. A fort that has one
+  (Proofdelve's migration tests) runs it on the host through the fleet's host
+  verify, as it did under `full`.
+- **Headless browser screenshots.** Chromium needs its cache; it gets the
+  fort-owned `~/.cache`. To be measured, not assumed.
+- **Reading another fort from a seat.** The Mayor can no longer open
+  Proofdelve's tree. The digest, the Keep, the drift watcher and the Herald all
+  run on the host or in their own launchers, so no scheduled job is affected.
+  See decision 2.
+- **User-level skills and commands.** He ruled on 2026-11-22 that these stay
+  writable in Manyhalls masks. They are under `~/.claude`. See decision 1.
+- **Anything nobody listed.** The first launch of each seat under the new
+  posture will fail on something. That is the purpose of measuring each seat
+  with its smoke before the posture is offered.
+
+## 5. How it is proven
+
+- `scripts/mask-harness.sh` gains a posture arm: every existing assertion,
+  plus absence checks (host byte count above zero, byte count in the mask
+  zero) for a decoy secret in a directory nobody listed, a sibling repository,
+  `~/.bashrc`, and the other runtime's login. Under an empty home an "append
+  must fail" check creates a scratch file and reads as writable, so absence is
+  asserted and never append-refusal (recorded 2026-10-19).
+- A filter harness: an unparseable option, an unknown base and a surviving
+  source each refuse; a bind appended after `build_mask` is dropped by the
+  second pass.
+- `probe-boundaries.sh`, `FORGE_SMOKE` and `WARDEN_SMOKE` gain a third expected
+  table. Each is run under all three postures before the signature. (They
+  have not yet been run under `full`; that gap closes here.)
+- One real Mayor launch, one real Forge bead and one real Warden review under
+  the new posture, each with `/proc/<pid>/mountinfo` read from the host.
+- A founded throwaway fort launches its seats under the posture.
+
+## 6. How a fort chooses it
+
+`fort/scripts/sandbox-posture` takes a third value, `walled`. The per-fort
+allowlist is data in one file, `fort/scripts/sandbox-allow` (toolchain paths
+differ by product: `~/.dotnet`, `~/.cargo`). The filter itself is package code.
+Manyhalls moves to `walled` only on his word, after section 5 is green. The
+factory template ships `walled` once Manyhalls has run on it for a week of
+real work. `full` and `secrets-only` stay.
+
+## 7. Decisions for the Overseer
+
+1. **Where the model logins live.**
+   - (a) Fort-owned logins, as Greenlab did: he runs `claude` and `codex` login
+     once each with the config directory pointed at
+     `~/.local/share/manyhalls/auth/`. The cleanest wall. His user-level
+     skills, commands and `CLAUDE.md` are then bound in read-write by name,
+     per his ruling. Seat transcripts land in the fort's own directory.
+   - (b) His real `~/.claude`, but only the named parts: the credentials file,
+     settings (read-only), skills and commands (read-write), and this fort's
+     own project transcripts. Other projects' transcripts are absent. No second
+     login. Whether Claude Code starts with a partial directory must be
+     measured (it writes `teams/` and `sessions/` at every start).
+   - For the Forge, (a) in either case: Codex rotates its token by renaming
+     inside its directory, so the directory must be bound whole, and his own
+     holds history and memories from every project.
+   - **Recommendation: (a) for Codex, (b) for Claude if it measures clean,
+     else (a).**
+2. **Other forts.** Absent (recommended), or read-only as today. Absent means
+   a Manyhalls seat asked about Proofdelve reads its digest or asks him.
+3. **The name.** `walled` (recommended), `isolated`, or his word.
+4. **Order of work.** Build it now, before the package (recommended: the
+   package should ship with its boundary), or after.
+
+## 8. Size
+
+About three Regent sittings: the filter and its harness; the allowlist, the
+logins and the three smokes; the real launches and the founded-fort proof.
+Each is reviewed by the Warden and signed at gates 1 and 6.
