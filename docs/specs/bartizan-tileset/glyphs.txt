@@ -1,0 +1,72 @@
+# Item glyphs, 8 x 8, drawn on crates and notices. One per bead issue_type.
+size 8
+
+tile glyph_task
+kkkkkkkk
+kcccccck
+kccccLck
+kcccLcck
+kLcLccck
+kcLcccck
+kcccccck
+kkkkkkkk
+
+tile glyph_bug
+..k..k..
+...kk...
+..krrk..
+.krrrrk.
+.krkkrk.
+.krrrrk.
+..krrk..
+...kk...
+
+tile glyph_feature
+...kk...
+..kyyk..
+kkyyyykk
+kyyyyyyk
+.kyyyyk.
+.kykkyk.
+kyk..kyk
+kk....kk
+
+tile glyph_epic
+........
+kv.kk.vk
+kvkvvkvk
+kvvvvvvk
+kvyvvyvk
+kvvvvvvk
+kkkkkkkk
+........
+
+tile glyph_decision
+...kk...
+..keek..
+.keeeek.
+keeLLeek
+keeLLeek
+.keeeek.
+..keek..
+...kk...
+
+tile glyph_chore
+......kk
+.....kSk
+....kSk.
+...kSk..
+..kSk...
+.kllk...
+kllk....
+kkk.....
+
+tile glyph_unknown
+..kkkk..
+.kaaaak.
+.kakkak.
+....kak.
+...kak..
+...kk...
+...kak..
+...kk...

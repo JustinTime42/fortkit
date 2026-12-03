@@ -113,7 +113,7 @@ Every tile and sprite the map needs, each 16 x 16 unless marked. The tileset is 
 
 **Terrain:** grass (3 variants), dirt path (straight, corner, T, cross), stone floor, wood floor, water (still, edge x4, corner x4), wall (straight, corner, T, end), wall gate (2 x 1), fence, empty-lot marker.
 
-**Building parts:** roof (left, middle, right), door (closed, open), window (lit, dark), sign plank (for the building name, drawn as text over it), chimney with smoke (2 frames).
+**Building parts:** door (closed, open), sign plank (left, middle, right; the building name is drawn as text over it). The map is top-down with interiors open, as DF draws a fort, so there are no roofs, windows or chimneys (amended 2026-12-02 with the tileset, `fortkit-cr49`).
 
 **Furniture and fixtures:** desk, bench (empty, lit), anvil, forge fire (3 frames), bookshelf (empty, full), notice board, notice (pinned, chained), cell bars, bed, tavern table, barrel, fishing spot, tinker table, throne (Regent's Hall), lectern (Palace), banner (plain, APPROVE, ESCALATE, BLOCK), proving post light (off, green, red), cart (empty, loaded), crate.
 

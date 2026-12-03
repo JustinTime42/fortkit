@@ -1,0 +1,34 @@
+# The one palette. One character per colour. Swappable per citizen: h (hair and
+# beard), c and C (clothing, dark and light). Placeholder q is the proving-post
+# lamp, recoloured per state. Everything else is fixed.
+. transparent
+k #1b1b1f
+g #4a7c3a
+G #5f9447
+d #3a6230
+t #2f5a2a
+s #7a7a80
+S #9a9aa0
+D #55555c
+w #8a5a32
+W #a8743f
+b #5e3c22
+r #b33a2e
+o #e07b2a
+y #f2c94c
+a #e0a030
+e #3e8e4a
+f #e0ac7e
+h #a0522d
+c #3d5a99
+C #5578c0
+n #6da34d
+u #3b6ea5
+U #5a8fcc
+p #b89a6a
+P #9a7d52
+m #d9c38f
+l #4d4d55
+L #e8e4d8
+v #67506e
+q #444448
