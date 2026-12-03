@@ -76,3 +76,20 @@ What each answer means for the founding:
 ### A conflict with the third posture, for the founding
 
 The Regent's third-posture design (`docs/proposals/third-posture-walled-home.md`, section 7, decision 2) recommends that other forts be **absent** from a seat's mask. Bartizan's server reading every fort is unaffected (it runs as the Overseer's own process, not in a seat mask). But Bartizan's seats will want real fort data to verify the views against. Either Bartizan's fort chooses read-only access to other forts (section 6 of that design says a fort chooses its posture), or its seats work from fixtures plus a snapshot the Overseer refreshes. Raised with him on 2026-12-02.
+
+## The Keep's read side, inventoried (fortkit-n1wm, 2026-12-02)
+
+Every export of `civ/keep/lib/` was classed: pure over data in memory, reads without changing anything, or writes/signs/approves.
+
+- **Importable whole today, nothing that writes is reachable:** `id-pattern.js`, `graph.mjs` (the board rule `needsYou`, `askLine`, `stage`, the graph layout; it also holds `signError`, a pure formatter for the signing UI), `markdown.mjs`, `forts.mjs` (`loadForts` reads the registry), `events.mjs` (`EventTail`), `fleet.mjs` (`readFleet`, which reads the fleet's state directory; its liveness probe is `kill -0`, which sends nothing), and the browser's `live.mjs`.
+- **Mixed, must be split before Bartizan imports them:**
+  - `readers.mjs`: `readExport` and `parseExport` (the read Bartizan wants) sit beside `signCommand`, `signEvents` and `command`, a generic process runner.
+  - `airlock.mjs`: two reads beside `approvalLine`, whose only purpose is an approval.
+  - `mayor-summary.mjs`: reads beside writers and model calls.
+  - `mayor-summary-extract.mjs`: its own exports only read, but it imports `readers.mjs` for two regex helpers, so loading it loads `signCommand`. Pointing that import at `id-pattern.js` removes the reach.
+- **Browser files:** `drawer.js` carries the signing desk and posts to `/api/sign`; only `drawerHeader` and `descriptionContent` are free of it. `summary-overlay.js` posts. `forts-ui.js` and `live.mjs` only read.
+- **The board rule is exact:** `assignee === "justin"` on an open bead, the reason from the newest `ASK:` comment line (`graph.mjs:137-169`). But which forts use the assignee board is **hardcoded** per fort in `forts.mjs:37-40` (Proofdelve and fortkit only). A new fort, Bartizan's included, gets the label rule instead until it is added. This belongs in the registry.
+- **Staleness lives in `server.mjs`, not the library** (a fort is stale when its `bd export` fails; the banner shows after 10 minutes). Bartizan reimplements it or the split moves it into the library.
+- **Two things for whoever splits it:** the Keep restarts itself when any `lib/` file changes (`checkModuleStaleness`, `server.mjs:400-434`), and two comments still describe the retired gate-label board (`forts.mjs:13`, `graph.mjs:101-102`).
+
+The split is a `civ/` change (gate 1): the Regent's, under the Overseer's signature. Filed as a blocker of the founding.
