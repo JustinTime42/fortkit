@@ -5951,3 +5951,5 @@ should name the seat if it matters who learned it.
 - 2026-12-02: **A FORT FOUNDED FROM THE FACTORY HAS A RED VERIFIER AT `posture-rule-harness`** (`fortkit-enm9`): the template generator writes the posture file's path into a Forge prompt line and the harness of 2026-11-24 flags it. Found only by founding a throwaway fort and running its verifier. Fix before the Bartizan founding.
 
 - 2026-12-02: **TO RUN A PROBE INSIDE A MASK WHOSE HOME IS EMPTY, FEED THE SCRIPT ON STDIN AND `cd /` FIRST** (`cd / && bwrap "${mask[@]}" -- /bin/bash -s -- args < probe.sh`): a script file under the home directory is not visible in there, and neither is the caller's working directory.
+
+- 2026-12-02: **The Overseer approved a separate allowlist for the civilization seats under `walled`** (the Chronicler reads every fort; Manyhalls's own file keeps no `fort-ro` line). Build it in the second sitting of `fortkit-i71p.8`. The first sitting is signed and pushed at `3d1ce71`.
