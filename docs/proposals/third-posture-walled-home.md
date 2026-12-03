@@ -183,3 +183,32 @@ Departures and additions:
    vault and the Chronicler; the posture arm of `mask-harness.sh`; the third
    expected table in `probe-boundaries.sh` and both smokes; the real launches
    and the founded-fort launch proof of section 5.
+
+### After the Warden's review of the first sitting (2026-12-02)
+
+Ilva Trueglass reviewed `c1880b9` and `88d2a64`: ESCALATE, no blocking
+finding. Folded in the commit that follows them:
+
+- The registry is never taken from `FORT_REGISTRY` in the launching shell
+  under walled, because with a `fort-ro` line the registry grants. It is the
+  canonical file, or the one a `registry <path>` line in the allowlist names.
+  Greenlab's registry is not read; `fort-ro *` means every other fort of this
+  one registry (her finding 1).
+- A comment after a path on an allowlist line is refused (finding 2).
+- A plain `ro` or `rw` directory is swept for secret spellings; an `allow-ro`
+  or `allow-rw` path may not be a repository (finding 3).
+- Harness rows for a source bound at a destination outside the home
+  directory, directly and through a symlink that lives outside it (finding 4).
+
+Recorded, not changed:
+
+- `rw ~/.local/state/manyhalls-fleet` reaches every seat, the Warden included.
+  Section 3's table says Mayor, Forge and Workbench. It is narrower than
+  `full`, which grants all of `~/.local/state` to every seat (finding 6).
+- `FORT_SANDBOX` in the launching shell still overrides the posture file, so
+  the environment can launch a walled fort as another posture (finding 7).
+- A launcher bind from outside the home directory to an unlisted path inside
+  it would lose the secret masks beneath it; none exists (finding 8).
+- A symlink source is resolved when the filter runs, not when bwrap mounts
+  it; a seat running at that moment with write access to a granted tree could
+  swap a path in between (finding 9).

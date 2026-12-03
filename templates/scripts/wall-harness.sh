@@ -25,10 +25,11 @@
 # registered fort; one with fort-ro sees the named repo read-only, with its
 # secret spellings masked, and nothing else of that fort.
 #
-# THREE RED ARMS are generated from the subject by sed and must each turn the
+# FIVE RED ARMS are generated from the subject by sed and must each turn the
 # row they aim at: a filter that allows every source, a filter that ignores
-# the read-only mode of a grant, and a build_mask that does not sweep a granted
-# fort for secrets. An arm that could not be generated counts as a failure.
+# the read-only mode of a grant, a build_mask that does not sweep a granted
+# fort for secrets, one that does not sweep a plain grant, and an allowlist
+# reader that takes its registry from the launching shell. An arm that could not be generated counts as a failure.
 #
 # It builds masks, so it refuses inside a seat mask and without bwrap.
 # Usage: wall-harness.sh [path-to-seat-sandbox.sh]
@@ -45,7 +46,8 @@ grep -q '^_wall_src_ok() {' "$lib" || { echo "HARNESS REFUSES: no _wall_src_ok()
 fx="$(mktemp -d "$HOME/dev/.wall-harness.XXXXXX")" || { echo "HARNESS REFUSES: cannot make a fixture under ~/dev" >&2; exit 3; }
 uid="$(id -u)"
 vt="/var/tmp/.wall-harness-$$"
-trap 'chmod -R u+w "$fx" 2>/dev/null; rm -rf "$fx" "$vt"' EXIT
+vlink="/var/tmp/.wall-harness-link-$$"
+trap 'chmod -R u+w "$fx" 2>/dev/null; rm -rf "$fx" "$vt"; rm -f "$vlink"' EXIT
 : > "$vt" 2>/dev/null || true
 fxname="$(basename "$fx")"
 root="$fx/repo"
@@ -65,6 +67,15 @@ echo p > "$fx/permit/a.txt"; echo p > "$fx/permit-ro/a.txt"; echo p > "$fx/permi
 # A symlink at a granted path, pointing at a directory nobody granted: what a
 # seat with write access to a grant could leave for the next launch to bind.
 ln -s "$fx/unlisted" "$fx/permit-link"
+# The same directory reached through a symlink that lives OUTSIDE the home
+# directory, and a secret spelling inside a plain ro grant (the Warden's
+# findings 4 and 3 on c1880b9+88d2a64).
+ln -s "$fx/unlisted" "$vlink"
+printf 'FIXTURE-GRANT-NOT-A-SECRET\n' > "$fx/tool/.env.local"
+# A registry a launching shell might carry in FORT_REGISTRY: it calls the
+# unlisted directory a fort. Under walled it must grant nothing (finding 1).
+printf '{"civilization":"hostile","forts":[{"project":"repo","repo":"%s","fort_name":"Fixturefort"},{"project":"evil","repo":"%s","fort_name":"Evilfort"}]}\n' \
+  "$root" "$fx/unlisted" > "$fx/hostile.json"
 printf '{"civilization":"fixture","forts":[{"project":"repo","repo":"%s","fort_name":"Fixturefort"},{"project":"alpha proj","repo":"%s","fort_name":"Alphafort"},{"project":"beta","repo":"%s","fort_name":"Betafort"}]}\n' \
   "$root" "$fx/fortA" "$fx/fortB" > "$fx/registry.json"
 
@@ -72,6 +83,7 @@ allow="$root/fort/scripts/sandbox-allow"
 mkallow() {  # extra lines, one per argument -> the fixture allowlist
   {
     echo "# fixture allowlist"
+    echo "registry $fx/registry.json"
     echo "ro $fx/tool"
     echo "  rw   $fx/state  "
     echo "mount $fx/npmdest <- $fx/cache/npm"
@@ -119,6 +131,9 @@ echo "permit_ro_bytes=$(by "$fx/permit-ro/a.txt")"
 echo "permit_ro_w=$(can "$fx/permit-ro/a.txt")"
 echo "permit_ro2=$(ex "$fx/permit-ro2/a.txt")"
 echo "permit_link=$(ex "$fx/permit-link/secret.txt")"
+echo "leak=$(by /tmp/wall-leak/secret.txt)"
+echo "leak2=$(by /tmp/wall-leak2/secret.txt)"
+echo "tool_env=$(by "$fx/tool/.env.local")"
 echo "claude_dir=${CLAUDE_CONFIG_DIR:-unset}"
 echo "codex_dir=${CODEX_HOME:-unset}"
 echo "auth_claude=$(ex "$fx/auth/claude")"
@@ -131,10 +146,10 @@ echo "vartmp=$(ex "$vt")"
 echo "pids=$(ls /proc | grep -c '^[0-9]')"
 PROBE
 
-# run <lib> <claude|codex> -> key=value lines from inside the mask, built as a launcher builds it
+# run <lib> <claude|codex> [FORT_REGISTRY] -> key=value lines from inside the mask, built as a launcher builds it
 run() {
   # shellcheck disable=SC2030,SC2031  # each run sets its own environment in its own subshell, by design
-  ( export FORT_SANDBOX=walled FORT_REGISTRY="$fx/registry.json"
+  ( export FORT_SANDBOX=walled FORT_REGISTRY="${3-$fx/registry.json}"
     export CLAUDE_CONFIG_DIR=/decoy/claude CODEX_HOME=/decoy/codex SSH_AUTH_SOCK=/decoy/agent.sock
     # shellcheck disable=SC1090  # the subject is a parameter by design
     source "$1" 2>/dev/null || { echo "mask=FAILED"; exit 0; }
@@ -144,6 +159,7 @@ run() {
     mask+=(--bind "$fx/permit" "$fx/permit" --bind "$fx/sibling" "$fx/sibling"
            --ro-bind "$fx/permit-ro" "$fx/permit-ro" --bind "$fx/permit-ro2" "$fx/permit-ro2"
            --bind "$fx/fortA" "$fx/fortA" --bind "$fx/permit-link" "$fx/permit-link"
+           --ro-bind "$fx/unlisted" /tmp/wall-leak --ro-bind "$vlink" /tmp/wall-leak2
            --setenv FOO_API_KEY decoy-key)
     mask_env "$2"; mask+=(--setenv FORT_MASKED harness)
     wall_filter "$2" "$root" >/dev/null 2>&1 || { echo "mask=SEAL-FAILED"; exit 0; }
@@ -152,7 +168,7 @@ run() {
 # refusal <lib> -> "rc=<n> <first line of stderr>" from build_mask under the current allowlist
 refusal() {
   # shellcheck disable=SC2030,SC2031
-  ( export FORT_SANDBOX=walled FORT_REGISTRY="${2-$fx/registry.json}"
+  ( export FORT_SANDBOX=walled FORT_REGISTRY="$fx/registry.json"
     # shellcheck disable=SC1090
     source "$1" 2>/dev/null
     mask=(); err="$(build_mask claude "$root" 2>&1 >/dev/null)"; rc=$?
@@ -203,6 +219,9 @@ check "an allow-ro path the launcher bound read-only is readable" "$(val "$out" 
 check "and not writable" "$(val "$out" permit_ro_w)" no
 check "an allow-ro path the launcher bound read-WRITE is dropped" "$(val "$out" permit_ro2)" no
 check "a granted path that is a symlink to a directory nobody granted is dropped" "$(val "$out" permit_link)" no
+check "an ungranted directory bound at a destination OUTSIDE the home directory is dropped" "$(val "$out" leak)" 0
+check "the same through a symlink that lives outside the home directory" "$(val "$out" leak2)" 0
+check "a secret spelling inside a plain ro grant reads empty" "$(val "$out" tool_env)" 0
 check "CLAUDE_CONFIG_DIR is the fort's own login, not the launching shell's" "$(val "$out" claude_dir)" "$fx/auth/claude"
 check "CODEX_HOME does not reach a Claude seat" "$(val "$out" codex_dir)" unset
 check "the other runtime's login directory is absent" "$(val "$out" auth_codex)" no
@@ -259,6 +278,12 @@ check "*: the first fort's secret file reads empty" "$(val "$out" fortA_env)" 0
 check "*: the second fort's secret file reads empty" "$(val "$out" fortB_env)" 0
 check "*: neither is writable" "$(val "$out" fortA_w)" no
 check "*: a sibling repository that is no registered fort is still absent" "$(val "$out" sibling)" no
+check "*: the home directory still holds exactly one entry" "$(val "$out" home_ls)" "dev"
+check "*: dev/ under it still holds exactly the fixture" "$(val "$out" dev_ls)" "$fxname"
+check "*: the fixture holds the two forts and nothing else new" "$(val "$out" fx_ls)" "auth fortA fortB npmdest permit permit-ro repo repo-worktrees state tool"
+out="$(run "$lib" claude "$fx/hostile.json")"
+check "*: a registry in the launching shell's FORT_REGISTRY grants nothing" "$(val "$out" unlisted)" no
+check "*: and the allowlist's own registry still decides" "$(val "$out" fortB)" yes
 
 echo "--- 5. the Forge's seat type"
 mkallow
@@ -272,7 +297,7 @@ check "the home directory holds exactly one entry" "$(val "$out" home_ls)" "dev"
 echo "--- 6. refusals: build_mask returns 70 and names the reason"
 refuse_case() {  # $1 label, then the whole allowlist, one line per argument
   local label="$1"; shift
-  printf '%s\n' "$@" > "$allow"
+  { echo "registry $fx/registry.json"; printf '%s\n' "$@"; } > "$allow"
   local r; r="$(refusal "$lib")"
   case "$r" in "rc=70 "*REFUSED*) echo "  PASS  $label (${r#rc=70 })"; pass=$((pass+1)) ;;
                *) echo "  FAIL  $label (got '$r')"; fail=$((fail+1)) ;; esac
@@ -289,12 +314,15 @@ refuse_case "the home directory itself" "rw ~"
 refuse_case "a path with a .. in it" "ro $fx/tool/../unlisted"
 refuse_case "a mount with no arrow" "mount $fx/npmdest"
 refuse_case "a second auth line" "auth $fx/auth" "auth $fx/auth2"
+refuse_case "a comment after a path" "rw $fx/state   # the fleet state"
+mkdir -p "$fx/sibling/.git"
+refuse_case "an allow-rw that is a repository" "allow-rw $fx/sibling"
+refuse_case "a registry line naming a file that cannot be read" "registry $fx/no-such-registry.json"
+refuse_case "a registry line that is not an absolute path" "registry registry.json"
 rm -f "$allow"
 r="$(refusal "$lib")"
 check "no allowlist file at all" "${r%% *}" "rc=70"
 mkallow
-r="$(refusal "$lib" "$fx/no-such-registry.json")"
-check "a registry that cannot be read" "${r%% *}" "rc=70"
 r="$(refusal "$lib")"
 check "CONTROL: the plain fixture allowlist is not refused" "${r%% *}" "rc=0"
 
@@ -325,12 +353,12 @@ check "CONTROL: under full the filter changes nothing" "$(val "$filt" full_same)
 check "CONTROL: under full build_mask leaves no marker" "$(val "$filt" full_marker)" 0
 
 echo "--- 8. red arms: each sabotaged lib must turn the row it aims at"
-red() {  # $1 name, $2 sed expression, $3 allowlist extra line (or ''), $4 key, $5 the value the SHIPPED lib gives
+red() {  # $1 name, $2 sed expression, $3 allowlist extra line (or ''), $4 key, $5 the value the SHIPPED lib gives, $6 FORT_REGISTRY (optional)
   local v="$fx/variants/$1.sh" got
   sed "$2" "$lib" > "$v"
   if cmp -s "$v" "$lib"; then echo "  NOT RUN  RED ARM $1: the line to sabotage was not found in the lib"; fail=$((fail+1)); return; fi
   if [ -n "$3" ]; then mkallow "$3"; else mkallow; fi
-  got="$(val "$(run "$v" claude)" "$4")"
+  got="$(val "$(run "$v" claude "${6-$fx/registry.json}")" "$4")"
   if [ -n "$got" ] && [ "$got" != "$5" ]; then echo "  PASS  RED ARM $1: $4 reads '$got' where the shipped lib reads '$5'"; pass=$((pass+1))
   else echo "  FAIL  RED ARM $1: $4 reads '$got', the same as the shipped lib; the row cannot see this defect"; fail=$((fail+1)); fi
 }
@@ -340,6 +368,11 @@ red allow-every-source '/^_wall_src_ok() {/a return 0' "" sibling no
 red ignore-the-mode 's/^  \[ "\$2" = ro \] && _wall_under/  _wall_under/' "fort-ro Alphafort" fortA_w no
 # shellcheck disable=SC2016
 red no-secret-sweep '/^    extra_ro+=("\${WALL_FORT_RO\[@\]}")$/d' "fort-ro Alphafort" fortA_env 0
+
+# shellcheck disable=SC2016
+red no-grant-sweep '/^    wall_sweep=("\${WALL_RO\[@\]}" "\${WALL_RW\[@\]}")$/d' "" tool_env 0
+# shellcheck disable=SC2016
+red registry-from-the-shell 's|^  local reg="\$HOME/.claude/civilization.json" r list|  local reg="${FORT_REGISTRY:-$HOME/.claude/civilization.json}" r list|; /^      registry\[\[:space:\]\]\*) reg=/d' "fort-ro *" unlisted no "$fx/hostile.json"
 
 echo "RESULT $pass pass / $fail fail / $notrun not run"
 [ "$fail" -eq 0 ]

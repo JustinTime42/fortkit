@@ -139,6 +139,7 @@ build_mask() {
     esac
   done
   local uid; uid="$(id -u)"
+  local wall_sweep=()
   # walled (fortkit-i71p.8): another fort that this fort's allowlist grants
   # read-only joins extra_ro here, so the secret sweep below covers it and it is
   # bound read-only exactly as a caller's extra tree is. An allowlist that
@@ -146,6 +147,9 @@ build_mask() {
   if [ "$posture" = walled ]; then
     wall_allow_load "$root" || return 70
     extra_ro+=("${WALL_FORT_RO[@]}")
+    # A plain ro or rw grant is swept for secret spellings as a tree is (the
+    # Warden's finding 3): the filter binds it before the masks, so they hold.
+    wall_sweep=("${WALL_RO[@]}" "${WALL_RW[@]}")
   fi
 
   local MASK_FILES=(
@@ -234,7 +238,7 @@ build_mask() {
     [ "${#name_args[@]}" -gt 0 ] && name_args+=(-o)
     name_args+=(-name "$g")
   done
-  for x in "${env_roots[@]}" "${extra_ro[@]}"; do
+  for x in "${env_roots[@]}" "${extra_ro[@]}" "${wall_sweep[@]}"; do
     [ -d "$x" ] || continue
     while IFS= read -r -d '' f; do
         # [ -f ], NOT [ -e ] (fortkit-faka finding 5, Warden Ilva Trueglass).
@@ -1042,9 +1046,15 @@ FORT_SSH_CONFIG
 #                        an extra read-only tree. A read-WRITE bind into it is
 #                        dropped whoever adds it. A fort with no such line sees
 #                        no other fort at all.
+#   registry <path>      the registry of forts to read in place of
+#                        ~/.claude/civilization.json. For harness fixtures.
+#                        FORT_REGISTRY in the launching shell is NOT honoured
+#                        here: under walled the registry grants.
 # A plain ro/rw/mount/allow line may not name a path inside another registered
-# fort, or one that contains it: that would expose the fort's secrets with no
-# sweep. fort-ro is the only way in.
+# fort, or one that contains it. fort-ro is the only way in. A plain ro or rw
+# directory is swept for secret spellings as the fort's tree is (to the same
+# depth, 4). An allow-ro or allow-rw path may not be a repository: the
+# launcher's bind of it comes after the masks. A comment goes on its own line.
 #
 # Mode is enforced: a read-write bind whose source is granted read-only is
 # dropped. A /dev/null or tmpfs mask on a path the empty home already hides is
@@ -1125,12 +1135,30 @@ wall_allow_load() {
   if ! command -v jq >/dev/null 2>&1; then
     echo "seat-sandbox: walled REFUSED: jq is missing, so the registry of forts cannot be read" >&2; return 70
   fi
-  local reg="${FORT_REGISTRY:-$HOME/.claude/civilization.json}" r list frepo fname fproj
+  # WHICH REGISTRY (the Warden's finding 1 on c1880b9+88d2a64). Under walled the
+  # registry GRANTS: with a fort-ro line it decides which trees are bound in. So
+  # it is never taken from FORT_REGISTRY in the launching shell, where a
+  # variable exported for a test would reach a launch. It is the canonical file,
+  # or the one a `registry <path>` line in the allowlist names (the allowlist is
+  # read-only to seats and signed; harness fixtures use the line). One registry:
+  # Greenlab's is another civilization's and is not read here, so `fort-ro *`
+  # means every other fort of THIS registry.
+  local reg="$HOME/.claude/civilization.json" r list frepo fname fproj line
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="$(_wall_trim "$line")"
+    case "$line" in
+      registry[[:space:]]*) reg="$(_wall_trim "${line#registry}")" ;;
+    esac
+  done < "$file"
+  case "$reg" in
+    /*) ;;
+    *) echo "seat-sandbox: walled REFUSED: the registry line in $file must name an absolute path" >&2; return 70 ;;
+  esac
   if [ ! -r "$reg" ]; then
     echo "seat-sandbox: walled REFUSED: cannot read the civilization registry ($reg)" >&2; return 70
   fi
-  for r in "$reg" "$HOME/.claude/greenlab.json"; do
-    [ -r "$r" ] || continue
+  r="$reg"
+  {
     if ! list="$(jq -r '.forts[]? | [(.repo // ""), (.fort_name // ""), (.project // "")] | join("\u001f")' "$r" 2>/dev/null)"; then
       echo "seat-sandbox: walled REFUSED: the registry $r does not parse" >&2; return 70
     fi
@@ -1140,16 +1168,23 @@ wall_allow_load() {
       if [ "$frepo" = "$here_real" ] || [ "$frepo" = "$here_main" ]; then continue; fi
       WALL_F_REPO+=("$frepo"); WALL_F_NAME+=("$fname"); WALL_F_PROJ+=("$fproj")
     done <<< "$list"
-  done
+  }
 
-  local line kind rest p src dst lineno=0 i found
+  local kind rest p src dst lineno=0 i found
   while IFS= read -r line || [ -n "$line" ]; do
     lineno=$((lineno + 1))
     line="$(_wall_trim "$line")"
     case "$line" in ''|'#'*) continue ;; esac
     kind="${line%%[[:space:]]*}"
     rest="$(_wall_trim "${line#"$kind"}")"
+    # The path is the rest of the line, so a trailing comment would become part
+    # of it and the grant would silently name nothing (the Warden's finding 2).
+    case "$rest" in
+      *[[:space:]]'#'*)
+        echo "seat-sandbox: walled REFUSED: $file line $lineno: a comment after a path; put it on its own line" >&2; return 70 ;;
+    esac
     case "$kind" in
+      registry) ;;   # read above
       ro|rw|allow-ro|allow-rw|auth)
         if ! p="$(_wall_path "$rest")"; then
           echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is not a path under the home directory" >&2; return 70
@@ -1157,6 +1192,12 @@ wall_allow_load() {
         if ! _wall_clear_of_forts "$p"; then
           echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is in, or contains, another registered fort; fort-ro is the only grant for one" >&2; return 70
         fi
+        case "$kind" in
+          allow-ro|allow-rw)
+            if [ -e "$p/.git" ]; then
+              echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is a repository; a launcher's bind of it lands after the secret masks and would uncover them" >&2; return 70
+            fi ;;
+        esac
         case "$kind" in
           ro) WALL_RO+=("$p") ;;
           rw) WALL_RW+=("$p") ;;
@@ -1260,6 +1301,13 @@ wall_filter() {
     return 70
   fi
   local out=() dropped=() i=0 n="${#mask[@]}" opt already=0 has_pid=0 src dst mode p j
+  # A SECOND PASS is recognised by the tmpfs over the home directory standing
+  # where build_mask's base put the read-only bind of it: index 5 of the base
+  # (--bind / / --dev /dev --die-with-parent --ro-bind HOME HOME). Only the
+  # head is searched, 12 entries, so a launcher's later --tmpfs of some path
+  # can never be mistaken for it. If the base in build_mask grows past 12
+  # entries before that bind, this number moves with it; the harness's
+  # third-pass row goes red if it does not.
   for ((j = 0; j < n && j < 12; j++)); do
     if [ "${mask[j]}" = --tmpfs ] && [ "${mask[j+1]:-}" = "$HOME" ]; then already=1; fi
   done
