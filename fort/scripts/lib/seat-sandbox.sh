@@ -84,11 +84,14 @@ build_mask() {
   #                 credential dirs (MASK_DIRS: ~/.ssh ~/.aws ~/.azure
   #                 ~/.config/gh ~/.docker ~/.config/git), and every caller
   #                 --mask-file (the Keep signing token, the deploy scripts).
+  #   walled        the mask of full, then wall_filter (below build_mask): the
+  #                 home directory is an empty tmpfs and a seat sees only what
+  #                 fort/scripts/sandbox-allow grants (fortkit-i71p.8).
   # Anything else is refused loudly: an unknown posture must not launch.
   local posture; posture="$(fort_posture "$root")"
   case "$posture" in
-    full|secrets-only) ;;
-    *) echo "build_mask: unknown sandbox posture '$posture' (want full or secrets-only)" >&2; return 2 ;;
+    full|secrets-only|walled) ;;
+    *) echo "build_mask: unknown sandbox posture '$posture' (want full, secrets-only or walled)" >&2; return 2 ;;
   esac
   echo "seat-sandbox: posture=$posture seat=$seat" >&2
   local CODEX_DIR_RW=0
@@ -136,6 +139,14 @@ build_mask() {
     esac
   done
   local uid; uid="$(id -u)"
+  # walled (fortkit-i71p.8): another fort that this fort's allowlist grants
+  # read-only joins extra_ro here, so the secret sweep below covers it and it is
+  # bound read-only exactly as a caller's extra tree is. An allowlist that
+  # cannot be read stops the launch.
+  if [ "$posture" = walled ]; then
+    wall_allow_load "$root" || return 70
+    extra_ro+=("${WALL_FORT_RO[@]}")
+  fi
 
   local MASK_FILES=(
     "$HOME/.netrc" "$HOME/.npmrc" "$HOME/.git-credentials"
@@ -972,6 +983,370 @@ FORT_SSH_CONFIG
   # file is re-bound, read-only.
   [ -e "$HOME/.ssh/known_hosts" ] && mask+=(--ro-bind "$HOME/.ssh/known_hosts" "$HOME/.ssh/known_hosts")
   # A false final test must not become build_mask's return value (Proofdelve ForgeOs-vzn class).
+  # walled: the first pass of the filter, then the marker that only the second
+  # pass (every launch site, just before bwrap) removes. See wall_filter.
+  if [ "$posture" = walled ]; then
+    wall_filter "$seat" "$root" || return 70
+    mask+=("$WALL_SENTINEL")
+  fi
+  return 0
+}
+
+# ============================================================================
+# THE WALLED POSTURE: an empty home and an allowlist (fortkit-i71p.8,
+# 2026-12-02; the design is docs/proposals/third-posture-walled-home.md,
+# approved by the Overseer that day). Ported from Scionhall's greenlab_isolate
+# (Greenlab lib, 2026-09-22): the option parser and the output assertion are
+# that function's, as they stood.
+#
+# full and secrets-only start from the whole machine and subtract. A list of
+# things to protect misses whatever nobody listed (measured 2026-11-24 from a
+# Mayor mask under secrets-only: ~/.bashrc, ~/.local/bin and
+# ~/.config/systemd/user writable). walled inverts the rule. build_mask runs as
+# it does for full; then wall_filter turns $HOME into an empty tmpfs and DROPS
+# every bind whose source is under $HOME unless fort/scripts/sandbox-allow
+# grants it, whoever added the bind. The fort's own tree and its -worktrees
+# directory are granted without a line.
+#
+# IT RUNS TWICE: at the end of build_mask, and at every launch site just before
+# bwrap, because launchers append binds and environment after build_mask
+# returns. build_mask leaves $WALL_SENTINEL at the end of the mask, which is no
+# bwrap option, and only wall_filter removes it. A launcher that skips the
+# second pass therefore cannot start a seat: bwrap refuses the argv.
+#
+# IT FAILS CLOSED (exit 70): an allowlist line it cannot read, a registry it
+# cannot read, a bwrap option it does not know, a base it does not recognise,
+# or a disallowed source that survives. The launcher must not start the seat.
+#
+# THE ALLOWLIST, fort/scripts/sandbox-allow. One directive a line; the path is
+# the rest of the line (spaces allowed); ~ is $HOME; # starts a comment line.
+# Every path must be under $HOME: nothing outside it is governed here.
+#   ro <path>            bound read-only into every seat, if it exists
+#   rw <path>            bound read-write into every seat (created if absent)
+#   mount <dest> <- <src>   <src> (fort-owned, created if absent) bound
+#                        read-write AT <dest>; the host's own <dest> stays out
+#   allow-ro <path>      not bound here; a launcher's READ-ONLY bind of it, or
+#   allow-rw <path>      any bind of it, is kept. Who gets it is the
+#                        launcher's decision; whether anyone may is this file's.
+#   auth <dir>           the fort's own model logins: <dir>/claude for a Claude
+#                        seat, <dir>/codex for the Forge, bound read-write and
+#                        named by CLAUDE_CONFIG_DIR or CODEX_HOME, which the
+#                        posture sets itself and never takes from the
+#                        launching shell. Each seat type gets only its own.
+#   fort-ro <name>       ANOTHER REGISTERED FORT'S REPO, read-only, by its
+#   fort-ro *            fort_name or project in the registry; * is every
+#                        other registered fort. The repo only: not its
+#                        worktrees, state, config or tokens. Its secret
+#                        spellings are masked as this fort's own are, because
+#                        build_mask sweeps a granted repo exactly as it sweeps
+#                        an extra read-only tree. A read-WRITE bind into it is
+#                        dropped whoever adds it. A fort with no such line sees
+#                        no other fort at all.
+# A plain ro/rw/mount/allow line may not name a path inside another registered
+# fort, or one that contains it: that would expose the fort's secrets with no
+# sweep. fort-ro is the only way in.
+#
+# Mode is enforced: a read-write bind whose source is granted read-only is
+# dropped. A /dev/null or tmpfs mask on a path the empty home already hides is
+# dropped too, so the path is ABSENT in the seat and not an empty mountpoint.
+# Under an empty home, test absence (bytes on the host above zero, bytes in the
+# mask zero), never append-refusal: an append creates a scratch file there.
+#
+# Also outside $HOME: /run/user/<uid> and /var/tmp become private, and every
+# seat gets its own pid namespace. SSH_AUTH_SOCK and every credential-shaped
+# variable are dropped from the environment.
+# NOT BUILT YET (later sittings of fortkit-i71p.8): the logins themselves, the
+# Mayor's agent socket for an approved push, the civilization seats' grants,
+# and the probe's and the smokes' third expected table. Until those land no
+# fort of this civilization runs walled.
+# ============================================================================
+WALL_SENTINEL=--wall-unsealed
+WALL_RO=(); WALL_RW=(); WALL_PERMIT_RO=(); WALL_PERMIT_RW=()
+WALL_MOUNT_SRC=(); WALL_MOUNT_DST=(); WALL_FORT_RO=(); WALL_OWN=()
+WALL_F_REPO=(); WALL_F_NAME=(); WALL_F_PROJ=()
+WALL_AUTH=""; WALL_AUTH_ARM=""
+
+_wall_trim() {  # $1 -> the same text without leading or trailing whitespace
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+_wall_path() {  # $1 a path as written in sandbox-allow -> absolute, under $HOME; 1 if it is neither
+  local p="$1"
+  case "$p" in
+    \~/*) p="$HOME/${p#\~/}" ;;   # a literal tilde, as written in the file
+  esac
+  while [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+  case "$p" in "$HOME"/?*) ;; *) return 1 ;; esac
+  case "$p/" in */../*|*/./*|*//*) return 1 ;; esac
+  printf '%s' "$p"
+}
+
+_wall_under() {  # $1 path, then bases -> 0 if the path is one of them or beneath one
+  local s="$1" b; shift
+  for b in "$@"; do
+    [ -n "$b" ] || continue
+    case "$s" in "$b"|"$b"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+_wall_clear_of_forts() {  # $1 path -> 1 if it is in, is, or contains another registered fort's repo
+  local p="$1" r
+  for r in "${WALL_F_REPO[@]}"; do
+    case "$p" in "$r"|"$r"/*) return 1 ;; esac
+    case "$r" in "$p"/*) return 1 ;; esac
+  done
+  return 0
+}
+
+# wall_allow_load <root> -- read fort/scripts/sandbox-allow and the registry
+# into the WALL_* arrays. Nonzero (70), with one line on stderr, for anything
+# it cannot read. Stateless: both passes of the filter call it.
+wall_allow_load() {
+  local root="$1" file="$1/fort/scripts/sandbox-allow"
+  WALL_RO=(); WALL_RW=(); WALL_PERMIT_RO=(); WALL_PERMIT_RW=()
+  WALL_MOUNT_SRC=(); WALL_MOUNT_DST=(); WALL_FORT_RO=(); WALL_OWN=()
+  WALL_F_REPO=(); WALL_F_NAME=(); WALL_F_PROJ=(); WALL_AUTH=""
+  if [ ! -r "$file" ]; then
+    echo "seat-sandbox: walled REFUSED: no readable allowlist at $file" >&2; return 70
+  fi
+  local here_real here_main
+  here_real="$(readlink -f "$root" 2>/dev/null || printf '%s' "$root")"
+  here_main="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  here_main="$(readlink -f "${here_main%/.git}" 2>/dev/null || printf '%s' "$here_real")"
+  [ -n "$here_main" ] || here_main="$here_real"
+  WALL_OWN=("$root" "$root-worktrees" "$here_real" "$here_real-worktrees" "$here_main" "$here_main-worktrees")
+
+  # The registry says which trees are other forts. Without it a plain grant
+  # cannot be checked against them, so walled does not launch without it.
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "seat-sandbox: walled REFUSED: jq is missing, so the registry of forts cannot be read" >&2; return 70
+  fi
+  local reg="${FORT_REGISTRY:-$HOME/.claude/civilization.json}" r list frepo fname fproj
+  if [ ! -r "$reg" ]; then
+    echo "seat-sandbox: walled REFUSED: cannot read the civilization registry ($reg)" >&2; return 70
+  fi
+  for r in "$reg" "$HOME/.claude/greenlab.json"; do
+    [ -r "$r" ] || continue
+    if ! list="$(jq -r '.forts[]? | [(.repo // ""), (.fort_name // ""), (.project // "")] | join("\u001f")' "$r" 2>/dev/null)"; then
+      echo "seat-sandbox: walled REFUSED: the registry $r does not parse" >&2; return 70
+    fi
+    while IFS=$'\x1f' read -r frepo fname fproj; do
+      [ -n "$frepo" ] || continue
+      frepo="$(readlink -f "$frepo" 2>/dev/null || printf '%s' "$frepo")"
+      if [ "$frepo" = "$here_real" ] || [ "$frepo" = "$here_main" ]; then continue; fi
+      WALL_F_REPO+=("$frepo"); WALL_F_NAME+=("$fname"); WALL_F_PROJ+=("$fproj")
+    done <<< "$list"
+  done
+
+  local line kind rest p src dst lineno=0 i found
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+    line="$(_wall_trim "$line")"
+    case "$line" in ''|'#'*) continue ;; esac
+    kind="${line%%[[:space:]]*}"
+    rest="$(_wall_trim "${line#"$kind"}")"
+    case "$kind" in
+      ro|rw|allow-ro|allow-rw|auth)
+        if ! p="$(_wall_path "$rest")"; then
+          echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is not a path under the home directory" >&2; return 70
+        fi
+        if ! _wall_clear_of_forts "$p"; then
+          echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is in, or contains, another registered fort; fort-ro is the only grant for one" >&2; return 70
+        fi
+        case "$kind" in
+          ro) WALL_RO+=("$p") ;;
+          rw) WALL_RW+=("$p") ;;
+          allow-ro) WALL_PERMIT_RO+=("$p") ;;
+          allow-rw) WALL_PERMIT_RW+=("$p") ;;
+          auth)
+            if [ -n "$WALL_AUTH" ]; then
+              echo "seat-sandbox: walled REFUSED: $file line $lineno: a second auth line" >&2; return 70
+            fi
+            WALL_AUTH="$p" ;;
+        esac ;;
+      mount)
+        case "$rest" in
+          *" <- "*) ;;
+          *) echo "seat-sandbox: walled REFUSED: $file line $lineno: mount wants '<dest> <- <src>'" >&2; return 70 ;;
+        esac
+        if ! dst="$(_wall_path "$(_wall_trim "${rest%% <- *}")")" || ! src="$(_wall_path "$(_wall_trim "${rest#* <- }")")"; then
+          echo "seat-sandbox: walled REFUSED: $file line $lineno: both ends of a mount must be paths under the home directory" >&2; return 70
+        fi
+        if ! _wall_clear_of_forts "$dst" || ! _wall_clear_of_forts "$src"; then
+          echo "seat-sandbox: walled REFUSED: $file line $lineno: a mount may not touch another registered fort" >&2; return 70
+        fi
+        WALL_MOUNT_DST+=("$dst"); WALL_MOUNT_SRC+=("$src") ;;
+      fort-ro)
+        if [ "$rest" = '*' ]; then
+          for ((i = 0; i < ${#WALL_F_REPO[@]}; i++)); do WALL_FORT_RO+=("${WALL_F_REPO[i]}"); done
+        else
+          found=0
+          for ((i = 0; i < ${#WALL_F_REPO[@]}; i++)); do
+            if [ -n "$rest" ] && { [ "${WALL_F_NAME[i]}" = "$rest" ] || [ "${WALL_F_PROJ[i]}" = "$rest" ]; }; then
+              WALL_FORT_RO+=("${WALL_F_REPO[i]}"); found=1
+            fi
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "seat-sandbox: walled REFUSED: $file line $lineno: fort-ro '$rest' names no other fort in the registry" >&2; return 70
+          fi
+        fi ;;
+      *)
+        echo "seat-sandbox: walled REFUSED: $file line $lineno: unknown directive '$kind'" >&2; return 70 ;;
+    esac
+  done < "$file"
+  return 0
+}
+
+_wall_src_ok() {  # $1 a bind source, $2 ro|rw (how it is being bound) -> 0 if it may reach the seat that way
+  local s="$1"
+  case "$s" in "$HOME"|"$HOME"/*) ;; *) return 0 ;; esac   # outside the home directory: not this filter's concern
+  [ "$s" = "$HOME" ] && return 1
+  _wall_under "$s" "${WALL_OWN[@]}" "${WALL_RW[@]}" "${WALL_PERMIT_RW[@]}" "${WALL_MOUNT_SRC[@]}" "$WALL_AUTH_ARM" && return 0
+  [ "$2" = ro ] && _wall_under "$s" "${WALL_RO[@]}" "${WALL_PERMIT_RO[@]}" "${WALL_FORT_RO[@]}" && return 0
+  return 1
+}
+
+# A mask (a /dev/null bind or a tmpfs) whose DESTINATION is under the home
+# directory but under nothing a seat can see hides a path the empty home
+# already hides. It is dropped. Masks on visible paths (a secret spelling in
+# the fort's tree or in a fort-ro repo) are kept.
+_wall_redundant_mask() {  # $1 destination
+  local d="$1"
+  case "$d" in "$HOME"/*) ;; *) return 1 ;; esac
+  _wall_under "$d" "${WALL_OWN[@]}" "${WALL_RW[@]}" "${WALL_RO[@]}" "${WALL_PERMIT_RW[@]}" "${WALL_PERMIT_RO[@]}" \
+    "${WALL_MOUNT_SRC[@]}" "${WALL_MOUNT_DST[@]}" "${WALL_FORT_RO[@]}" "$WALL_AUTH_ARM" && return 1
+  return 0
+}
+
+# wall_filter <codex|claude> <root> -- the filter. Does nothing and returns 0
+# unless the posture is walled. Rewrites the global mask in place.
+# shellcheck disable=SC2034  # mask is consumed by the sourcing script
+wall_filter() {
+  local seat="$1" root="$2"
+  [ "$(fort_posture "$root")" = walled ] || return 0
+  wall_allow_load "$root" || return 70
+  WALL_AUTH_ARM=""
+  local auth_var=""
+  case "$seat" in
+    claude) auth_var=CLAUDE_CONFIG_DIR ;;
+    codex)  auth_var=CODEX_HOME ;;
+    *) echo "wall_filter: REFUSED: unknown seat type '$seat' (expected codex|claude)" >&2; return 70 ;;
+  esac
+  [ -n "$WALL_AUTH" ] && WALL_AUTH_ARM="$WALL_AUTH/$seat"
+  local uid; uid="$(id -u)"
+  if [ "${mask[0]:-}" != --bind ] || [ "${mask[1]:-}" != / ] || [ "${mask[2]:-}" != / ]; then
+    echo "wall_filter: REFUSED: the mask does not start with the lib's base (--bind / /); not filtering an unknown shape" >&2
+    return 70
+  fi
+  local out=() dropped=() i=0 n="${#mask[@]}" opt already=0 has_pid=0 src dst mode p j
+  for ((j = 0; j < n && j < 12; j++)); do
+    if [ "${mask[j]}" = --tmpfs ] && [ "${mask[j+1]:-}" = "$HOME" ]; then already=1; fi
+  done
+  for ((j = 0; j < n; j++)); do
+    if [ "${mask[j]}" = --unshare-pid ]; then has_pid=1; fi
+  done
+  while [ "$i" -lt "$n" ]; do
+    opt="${mask[i]}"
+    case "$opt" in
+      "$WALL_SENTINEL")
+        i=$((i + 1)) ;;
+      --bind|--ro-bind|--dev-bind|--bind-try|--ro-bind-try|--dev-bind-try)
+        if [ "$((i + 2))" -ge "$n" ]; then echo "wall_filter: REFUSED: truncated $opt" >&2; return 70; fi
+        src="${mask[i+1]}"; dst="${mask[i+2]}"
+        case "$opt" in --ro-bind|--ro-bind-try) mode=ro ;; *) mode=rw ;; esac
+        if [ "$opt" = --ro-bind ] && [ "$src" = "$HOME" ] && [ "$dst" = "$HOME" ]; then
+          out+=(--tmpfs "$HOME")
+          if [ "$already" -eq 0 ]; then
+            for p in "${WALL_RO[@]}"; do
+              if [ -e "$p" ]; then out+=(--ro-bind "$p" "$p"); fi
+            done
+            for p in "${WALL_RW[@]}"; do
+              if [ ! -e "$p" ]; then ( umask 077; mkdir -p "$p" ) || return 70; fi
+              out+=(--bind "$p" "$p")
+            done
+            for ((j = 0; j < ${#WALL_MOUNT_SRC[@]}; j++)); do
+              ( umask 077; mkdir -p "${WALL_MOUNT_SRC[j]}" ) || return 70
+              out+=(--bind "${WALL_MOUNT_SRC[j]}" "${WALL_MOUNT_DST[j]}")
+            done
+          fi
+        elif [ "$src" = /dev/null ]; then
+          if ! _wall_redundant_mask "$dst"; then out+=("$opt" "$src" "$dst"); fi
+        elif _wall_src_ok "$src" "$mode"; then
+          out+=("$opt" "$src" "$dst")
+        else
+          dropped+=("$opt $src")
+        fi
+        i=$((i + 3)) ;;
+      --setenv)
+        # The login variables are dropped here and set last, below, from the
+        # allowlist's auth line: never from the launching shell (the Warden's
+        # finding 3 on c4cc50f). Credential-shaped names are dropped whoever
+        # added them; SSH_AUTH_SOCK is dropped because its socket is gone.
+        case "${mask[i+1]:-}" in
+          CLAUDE_CONFIG_DIR|CODEX_HOME|SSH_AUTH_SOCK) ;;
+          *_API_KEY|*TOKEN*|*SECRET*|*PASSWORD*|*_BASE_URL|*_API_BASE) ;;
+          *) out+=("$opt" "${mask[i+1]:-}" "${mask[i+2]:-}") ;;
+        esac
+        i=$((i + 3)) ;;
+      --symlink|--file|--bind-data|--ro-bind-data|--chmod)
+        out+=("$opt" "${mask[i+1]:-}" "${mask[i+2]:-}"); i=$((i + 3)) ;;
+      --tmpfs)
+        if ! _wall_redundant_mask "${mask[i+1]:-}"; then out+=("$opt" "${mask[i+1]:-}"); fi
+        i=$((i + 2)) ;;
+      --dev|--proc|--mqueue|--dir|--remount-ro|--unsetenv|--chdir|--perms|--size|--hostname)
+        out+=("$opt" "${mask[i+1]:-}"); i=$((i + 2)) ;;
+      --die-with-parent|--clearenv|--unshare-pid|--unshare-net|--unshare-ipc|--unshare-uts|--unshare-user|--unshare-all|--share-net|--new-session|--as-pid-1)
+        out+=("$opt"); i=$((i + 1)) ;;
+      *)
+        echo "wall_filter: REFUSED: unrecognised bwrap option '$opt'; the filter cannot tell whether it carries a path" >&2
+        return 70 ;;
+    esac
+  done
+  if [ "$already" -eq 0 ]; then
+    out+=(--tmpfs "/run/user/$uid" --tmpfs /var/tmp)
+    if [ "$has_pid" -eq 0 ]; then out+=(--unshare-pid --proc /proc); fi
+  fi
+  # The seat's own login, last: mask_env appends --clearenv after build_mask,
+  # and bwrap applies environment options in order.
+  if [ -n "$WALL_AUTH_ARM" ]; then
+    ( umask 077; mkdir -p "$WALL_AUTH_ARM" ) || return 70
+    if [ "$already" -eq 0 ]; then out+=(--bind "$WALL_AUTH_ARM" "$WALL_AUTH_ARM"); fi
+    out+=(--setenv "$auth_var" "$WALL_AUTH_ARM")
+  fi
+  mask=("${out[@]}")
+  # Assert the result rather than trusting the loop above.
+  local k home_tmpfs=0
+  for ((k = 0; k < ${#mask[@]}; k++)); do
+    case "${mask[k]}" in
+      "$WALL_SENTINEL")
+        echo "wall_filter: REFUSED: the unsealed marker survived" >&2; return 70 ;;
+      --bind|--ro-bind|--dev-bind|--bind-try|--ro-bind-try|--dev-bind-try)
+        case "${mask[k]}" in --ro-bind|--ro-bind-try) mode=ro ;; *) mode=rw ;; esac
+        if [ "${mask[k+1]}" = "$HOME" ]; then
+          echo "wall_filter: REFUSED: the home directory itself is bound" >&2; return 70
+        fi
+        if [ "${mask[k+1]}" != /dev/null ] && ! _wall_src_ok "${mask[k+1]}" "$mode"; then
+          echo "wall_filter: REFUSED: disallowed source survived: ${mask[k+1]}" >&2; return 70
+        fi
+        k=$((k + 2)) ;;
+      --tmpfs)
+        if [ "${mask[k+1]:-}" = "$HOME" ]; then home_tmpfs=1; fi
+        k=$((k + 1)) ;;
+      --setenv|--symlink|--file|--bind-data|--ro-bind-data|--chmod)
+        k=$((k + 2)) ;;
+    esac
+  done
+  if [ "$home_tmpfs" -ne 1 ]; then
+    echo "wall_filter: REFUSED: no tmpfs over the home directory in the result" >&2; return 70
+  fi
+  if [ "${#dropped[@]}" -gt 0 ]; then
+    echo "seat-sandbox: walled: dropped ${#dropped[@]} bind(s) with a source under the home directory and no grant (FORT_WALL_VERBOSE=1 lists them)" >&2
+    if [ -n "${FORT_WALL_VERBOSE:-}" ]; then printf '  %s\n' "${dropped[@]}" >&2; fi
+  fi
   return 0
 }
 

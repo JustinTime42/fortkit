@@ -1068,6 +1068,10 @@ set +e
 # Codex's own sandbox follows the posture (experiment 2026-10-26): under
 # secrets-only it is off, so the Forge reaches Docker, the browser and the
 # network; the bwrap mask above still masks every secret at the inode.
+# walled posture: the filter's second pass, after everything this launcher
+# appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
+# secrets-only; under walled a mask that skipped it cannot start bwrap.
+wall_filter codex "$root" || exit $?
 codex_sandbox=workspace-write
 [ "$(fort_posture "$root")" = secrets-only ] && codex_sandbox=danger-full-access
 # The cap is read and the clock started here, ABOVE session_launched: that flag

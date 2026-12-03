@@ -762,6 +762,10 @@ fi
 # or launch with WARDEN_EFFORT set to another level. The model stays "opus",
 # which resolved to claude-opus-5-5 when measured at the sitting.
 warden_effort="${WARDEN_EFFORT:-high}"
+# walled posture: the filter's second pass, after everything this launcher
+# appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
+# secrets-only; under walled a mask that skipped it cannot start bwrap.
+wall_filter claude "$root" || exit $?
 (cd "$scratch" && printf '%s' "$prompt" | bwrap "${mask[@]}" -- claude -p \
   --model "$model" \
   --effort "$warden_effort" \

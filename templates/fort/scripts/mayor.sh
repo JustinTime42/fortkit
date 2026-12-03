@@ -144,4 +144,8 @@ seat_identity mayor   # lib/seat-sandbox.sh — one definition, read by probe-bo
 # copied into all three launchers plus a fourth condensed copy in the lib, and
 # they still said 'Two settings' and 'THE SECOND LINE' above a single call.
 seat_build_env       # lib/seat-sandbox.sh — architecture, shared by all three seats
+# walled posture: the filter's second pass, after everything this launcher
+# appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
+# secrets-only; under walled a mask that skipped it cannot start bwrap.
+wall_filter claude "$REPO" || exit $?
 exec bwrap "${mask[@]}" -- "${launch[@]}"

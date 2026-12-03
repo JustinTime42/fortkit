@@ -73,6 +73,10 @@ wb_mask() {
   # worktrees; forge.sh disables it the same way.
   mask+=(--setenv NODE_DISABLE_COMPILE_CACHE 1)
   seat_build_env
+  # walled posture: the filter's second pass, after everything this launcher
+  # appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
+  # secrets-only; under walled a mask that skipped it cannot start bwrap.
+  wall_filter claude "$repo" || return $?
 }
 
 wb_prompt() {  # $1 bead, $2 worktree, $3 model

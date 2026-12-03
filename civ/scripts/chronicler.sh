@@ -95,6 +95,10 @@ mapfile -t other_forts < <(jq -r --arg root "$root" '.forts[].repo | select(. !=
 build_mask claude "$root" "${other_forts[@]}"
 [ -n "$staging" ] && mask+=(--bind "$staging" "$staging")
 mask_env claude
+# walled posture: the filter's second pass, after everything this launcher
+# appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
+# secrets-only; under walled a mask that skipped it cannot start bwrap.
+wall_filter claude "$root" || exit $?
 
 # Covenant 4.2: announced in every fort he can read, start and end, so a civ
 # seat inside a fort's record is never invisible in it. cd first: every fort's

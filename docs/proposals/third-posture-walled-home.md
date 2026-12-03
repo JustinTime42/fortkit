@@ -139,3 +139,47 @@ real work. `full` and `secrets-only` stay.
 About three Regent sittings: the filter and its harness; the allowlist, the
 logins and the three smokes; the real launches and the founded-fort proof.
 Each is reviewed by the Warden and signed at gates 1 and 6.
+
+## 9. As built, first sitting (2026-12-02, session 2026-12-02T150657)
+
+Appended by the Regent (model fable). Sections 1 to 8 are the proposal as the
+Overseer approved it and are unchanged. This section records what the first
+sitting built and where it departs from them.
+
+Built: the filter (`wall_filter`) and the allowlist reader (`wall_allow_load`)
+in `fort/scripts/lib/seat-sandbox.sh`; the posture word `walled`; Manyhalls's
+allowlist `fort/scripts/sandbox-allow`; the second pass at all six launch
+sites; `scripts/wall-harness.sh` as a verifier step; the factory templates.
+Manyhalls still runs `secrets-only`. No fort runs `walled`.
+
+Departures and additions:
+
+1. **Other forts can be granted, per fort (the Overseer, 2026-12-02, amending
+   decision 2).** His requirement: the per-fort allowlist must be able to grant
+   read-only access to other forts' repos, because the Bartizan fort
+   (`docs/specs/bartizan-founding-brief.md`, `fortkit-up0r`) will need it;
+   Manyhalls's own default stays absent. The directive is `fort-ro <name>` or
+   `fort-ro *`, resolved through the registry. It grants the repo only, never
+   its worktrees, state, config or tokens. The granted repo is swept for
+   secret spellings as the fort's own tree is, and a read-write bind into it
+   is dropped whoever adds it. A plain grant that names a path in, or
+   containing, another registered fort is refused, so `fort-ro` is the only
+   way in. Manyhalls's file has no such line.
+2. **Logins are fort-owned for both runtimes** (decision 1 took its second
+   branch for Claude as well; measured 2026-12-02, recorded on the bead). The
+   allowlist's `auth` line names the directory. The logins themselves are not
+   made yet.
+3. **Mode is enforced.** A grant is read-only or read-write, and a read-write
+   bind of a read-only grant is dropped. Greenlab's filter did not distinguish.
+4. **`allow-ro` and `allow-rw`.** The table in section 3 has a "Who" column.
+   The file has no seat column. A path that only some seats get is permitted
+   by the file and bound by the launcher that needs it.
+5. **A launcher cannot skip the second pass.** `build_mask` leaves a marker at
+   the end of the mask that is no bwrap option; only the filter removes it.
+6. **Not built, for the next sittings:** the two logins and the user-level
+   skills, commands and `CLAUDE.md` bound into the Claude login directory; the
+   Mayor's agent socket for an approved push (the filter drops
+   `SSH_AUTH_SOCK` and hides `/run/user/<uid>` today); grants for the Herald's
+   vault and the Chronicler; the posture arm of `mask-harness.sh`; the third
+   expected table in `probe-boundaries.sh` and both smokes; the real launches
+   and the founded-fort launch proof of section 5.

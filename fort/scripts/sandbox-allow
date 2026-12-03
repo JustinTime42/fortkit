@@ -1,0 +1,50 @@
+# sandbox-allow: what a seat of this fort may see of the home directory under
+# the WALLED posture (fortkit-i71p.8; docs/proposals/third-posture-walled-home.md,
+# section 3, approved by the Overseer 2026-12-02). Read only when
+# fort/scripts/sandbox-posture says walled. This fort runs secrets-only today.
+#
+# The grammar and the rules are in fort/scripts/lib/seat-sandbox.sh, above
+# wall_allow_load. In short: one directive a line, the path is the rest of the
+# line, ~ is the home directory. The fort's own tree and its -worktrees
+# directory need no line. A line the filter cannot read stops every launch.
+# This file is inside fort/scripts, read-only to every seat: a change to it is
+# a gate-6 change, reviewed by the Warden and signed by the Overseer.
+
+# Toolchains. Two binaries from ~/.local/bin, not the directory: it also holds
+# the launcher wrappers. node, npm and the codex CLI live under ~/.nvm.
+ro ~/.nvm
+ro ~/.local/bin/bd
+ro ~/.local/bin/claude
+ro ~/.local/share/claude
+ro ~/.gitconfig
+ro ~/.gitignore_global
+
+# The registry of forts, and the Overseer's signing records.
+ro ~/.claude/civilization.json
+ro ~/.local/state/civ-keep
+ro ~/.local/state/manyhalls-keep
+
+# The fleet's halt file, locks and worker records.
+rw ~/.local/state/manyhalls-fleet
+
+# Tool caches: the fort's own, mounted where the tools look. The host's
+# ~/.npm and ~/.cache stay out.
+mount ~/.npm <- ~/.local/share/manyhalls/cache/npm
+mount ~/.cache <- ~/.local/share/manyhalls/cache/xdg
+
+# Bound by the launchers that need them, for the seats that need them: the
+# Warden's review copies and results (warden.sh, mayor.sh), and the host keys
+# file the lib surfaces for ssh.
+allow-rw ~/.local/share/manyhalls/warden
+allow-ro ~/.ssh/known_hosts
+
+# The fort's own model logins: auth/claude for the Claude seats, auth/codex
+# for the Forge. The Overseer runs each login once.
+auth ~/.local/share/manyhalls/auth
+
+# OTHER FORTS: none. A seat of this fort sees no other registered fort (the
+# Overseer's decision 2 of 2026-12-02). A fort that needs to read others
+# grants them here, read-only, by fort name or project as the registry spells
+# it, or all of them:
+#   fort-ro Proofdelve
+#   fort-ro *

@@ -152,6 +152,10 @@ fi
 # The Herald may not touch the lock: read-only bind (unlink and rename refused
 # on a mount point, as for brand-voice.md), and fd 9 closed on every bwrap.
 mask+=(--ro-bind "$lockfile" "$lockfile")
+# walled posture: the filter's second pass, after everything this launcher
+# appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
+# secrets-only; under walled a mask that skipped it cannot start bwrap.
+wall_filter claude "$root" || exit $?
 
 # Prove the bind at the kernel, with no model and no permission profile in the
 # path (Warden finding 1 on r6x.8.8: a model-run probe is refused by the

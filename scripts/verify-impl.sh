@@ -1070,6 +1070,16 @@ fi
 if [ -f "$repo_root/civ/scripts/herald.sh" ]; then
   run_step herald-launcher-harness mask_harness_step herald-launcher-harness "$repo_root/civ/scripts/herald.sh"
 fi
+# wall-harness (fortkit-i71p.8, 2026-12-02): the walled posture's filter and
+# allowlist, on a fixture fort under ~/dev with a fixture registry and the real
+# home directory, read from inside a real bwrap: what a seat sees of the home
+# directory, the other-fort grants, the refusals, and three sabotaged libs that
+# must each turn a row. It builds masks, so it runs on the host and reads
+# NOT CHECKED inside a seat mask. What it touches on the host: its fixture,
+# removed on exit, and one empty marker file in /var/tmp, removed on exit.
+if [ -f "$repo_root/scripts/wall-harness.sh" ]; then
+  run_step wall-harness mask_harness_step wall-harness "$repo_root/fort/scripts/lib/seat-sandbox.sh"
+fi
 # posture-rule-harness (fortkit-awlc, the Warden's finding 3 on 6527455): the
 # lib's fort_posture() is the one rule for which sandbox posture is in effect,
 # and nothing else under fort/scripts decides it. No mask is built.
