@@ -613,6 +613,8 @@ if [ -d "$HOME/.claude/skills" ]; then
   out="$(H_USER=1 run "$lib" claude)"
   check "a launcher that asks still gets the Overseer's skills read-write, on top of the placeholder" "$(val "$out" held_skills)/$(val "$out" user_skills_n)" "writable/$(find "$HOME/.claude/skills" -mindepth 1 -maxdepth 1 | wc -l)"
   check "and the names it did not ask for stay held" "$(val "$out" held_settings)/$(val "$out" held_md)" "held/held"
+else
+  echo "  NOT RUN  a launcher that asks gets the skills on top of the placeholder, and the rest stays held (this host has no ~/.claude/skills)"; notrun=$((notrun+1))
 fi
 # A link already standing at a held name when a seat is launched: refused.
 mkallow

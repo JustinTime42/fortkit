@@ -317,3 +317,19 @@ Recorded, not changed:
 - `probe-boundaries.sh` builds the Mayor's, the Warden's and the Forge's
   walled masks. The Herald's and the Chronicler's are measured only by hand
   (finding 4).
+
+Round two (the Warden, on the fold): ESCALATE, nothing blocking; she reproduced
+174 / 0 with nine red arms, and 160 / 14 against the lib before the fold. One
+polish item folded after it, with no launch of its own (two harness rows now
+count as not run on a host with no `~/.claude/skills`). Recorded for the third
+sitting, not changed:
+
+- Claude Code's auto-memory (`projects/<slug>/memory/MEMORY.md` in the login
+  directory) is instruction the next session loads, and `projects/` stays
+  writable to every Claude seat, as all of `~/.claude` does under `full`. The
+  third sitting measures whether auto-memory follows `CLAUDE_CONFIG_DIR`, and
+  then either turns it off for seats or says in the lib why it stays open.
+- The destination check in `_wall_login_bind` has no red arm: the hold refuses
+  a symlink at every such name first, so only a race reaches it.
+- A held name binds whatever is on the host at that path. The placeholders
+  this sitting's runs created are what the first walled seats will see.
