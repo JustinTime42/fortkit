@@ -62,6 +62,9 @@ echo wt > "$fx/fortA-worktrees/b1/a.txt"
 echo sib > "$fx/sibling/a.txt"; printf 'FIXTURE-UNLISTED\n' > "$fx/unlisted/secret.txt"
 echo tool > "$fx/tool/bin/x"; echo host > "$fx/npmdest/host-only.txt"
 echo p > "$fx/permit/a.txt"; echo p > "$fx/permit-ro/a.txt"; echo p > "$fx/permit-ro2/a.txt"
+# A symlink at a granted path, pointing at a directory nobody granted: what a
+# seat with write access to a grant could leave for the next launch to bind.
+ln -s "$fx/unlisted" "$fx/permit-link"
 printf '{"civilization":"fixture","forts":[{"project":"repo","repo":"%s","fort_name":"Fixturefort"},{"project":"alpha proj","repo":"%s","fort_name":"Alphafort"},{"project":"beta","repo":"%s","fort_name":"Betafort"}]}\n' \
   "$root" "$fx/fortA" "$fx/fortB" > "$fx/registry.json"
 
@@ -75,6 +78,7 @@ mkallow() {  # extra lines, one per argument -> the fixture allowlist
     echo "allow-rw $fx/permit"
     echo "allow-ro $fx/permit-ro"
     echo "allow-ro $fx/permit-ro2"
+    echo "allow-rw $fx/permit-link"
     echo "auth $fx/auth"
     local l; for l in "$@"; do echo "$l"; done
   } > "$allow"
@@ -114,6 +118,7 @@ echo "permit_w=$(can "$fx/permit/a.txt")"
 echo "permit_ro_bytes=$(by "$fx/permit-ro/a.txt")"
 echo "permit_ro_w=$(can "$fx/permit-ro/a.txt")"
 echo "permit_ro2=$(ex "$fx/permit-ro2/a.txt")"
+echo "permit_link=$(ex "$fx/permit-link/secret.txt")"
 echo "claude_dir=${CLAUDE_CONFIG_DIR:-unset}"
 echo "codex_dir=${CODEX_HOME:-unset}"
 echo "auth_claude=$(ex "$fx/auth/claude")"
@@ -138,7 +143,8 @@ run() {
     # what a launcher appends after build_mask: binds of its own, the environment, the seat's identity
     mask+=(--bind "$fx/permit" "$fx/permit" --bind "$fx/sibling" "$fx/sibling"
            --ro-bind "$fx/permit-ro" "$fx/permit-ro" --bind "$fx/permit-ro2" "$fx/permit-ro2"
-           --bind "$fx/fortA" "$fx/fortA" --setenv FOO_API_KEY decoy-key)
+           --bind "$fx/fortA" "$fx/fortA" --bind "$fx/permit-link" "$fx/permit-link"
+           --setenv FOO_API_KEY decoy-key)
     mask_env "$2"; mask+=(--setenv FORT_MASKED harness)
     wall_filter "$2" "$root" >/dev/null 2>&1 || { echo "mask=SEAL-FAILED"; exit 0; }
     cd / && bwrap "${mask[@]}" -- /bin/bash -s -- "$fx" "$uid" "$vt" < "$probe" 2>/dev/null )
@@ -196,6 +202,7 @@ check "an allow-rw path the launcher bound is writable" "$(val "$out" permit_w)"
 check "an allow-ro path the launcher bound read-only is readable" "$(val "$out" permit_ro_bytes)" 2
 check "and not writable" "$(val "$out" permit_ro_w)" no
 check "an allow-ro path the launcher bound read-WRITE is dropped" "$(val "$out" permit_ro2)" no
+check "a granted path that is a symlink to a directory nobody granted is dropped" "$(val "$out" permit_link)" no
 check "CLAUDE_CONFIG_DIR is the fort's own login, not the launching shell's" "$(val "$out" claude_dir)" "$fx/auth/claude"
 check "CODEX_HOME does not reach a Claude seat" "$(val "$out" codex_dir)" unset
 check "the other runtime's login directory is absent" "$(val "$out" auth_codex)" no

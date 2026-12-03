@@ -1201,13 +1201,30 @@ wall_allow_load() {
   return 0
 }
 
-_wall_src_ok() {  # $1 a bind source, $2 ro|rw (how it is being bound) -> 0 if it may reach the seat that way
+_wall_granted() {  # $1 a path, $2 ro|rw -> 0 if it is outside the home directory, or granted for that mode
   local s="$1"
   case "$s" in "$HOME"|"$HOME"/*) ;; *) return 0 ;; esac   # outside the home directory: not this filter's concern
   [ "$s" = "$HOME" ] && return 1
   _wall_under "$s" "${WALL_OWN[@]}" "${WALL_RW[@]}" "${WALL_PERMIT_RW[@]}" "${WALL_MOUNT_SRC[@]}" "$WALL_AUTH_ARM" && return 0
   [ "$2" = ro ] && _wall_under "$s" "${WALL_RO[@]}" "${WALL_PERMIT_RO[@]}" "${WALL_FORT_RO[@]}" && return 0
   return 1
+}
+
+# A SOURCE IS JUDGED TWICE: as it is spelled, and as it resolves. bwrap binds
+# what a symlink points at. A seat can write inside its own tree and inside
+# every rw grant, so it can leave a symlink at a path the next launch binds;
+# judged by spelling alone, that link would carry a directory from outside the
+# wall into the next seat. The same holds for a source spelled outside the home
+# directory that resolves into it. A source that does not resolve (it does not
+# exist yet) is judged by its spelling.
+_wall_src_ok() {  # $1 a bind source, $2 ro|rw (how it is being bound) -> 0 if it may reach the seat that way
+  local s="$1" real
+  _wall_granted "$s" "$2" || return 1
+  real="$(readlink -f -- "$s" 2>/dev/null || true)"
+  if [ -n "$real" ] && [ "$real" != "$s" ]; then
+    _wall_granted "$real" "$2" || return 1
+  fi
+  return 0
 }
 
 # A mask (a /dev/null bind or a tmpfs) whose DESTINATION is under the home
