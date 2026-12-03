@@ -1,0 +1,37 @@
+# chronicler-sandbox-allow: what the Chronicler may see of the home directory
+# under the WALLED posture (fortkit-i71p.8, second sitting, 2026-12-03). Read
+# only when fort/scripts/sandbox-posture says walled; civ/scripts/chronicler.sh
+# names this file to the filter. The grammar is in
+# fort/scripts/lib/seat-sandbox.sh, above wall_allow_load. A comment goes on
+# its own line.
+#
+# The Chronicler is a seat of the civilization, not of Manyhalls, so it has a
+# file of its own and Manyhalls's fort/scripts/sandbox-allow stays without a
+# fort-ro line (the Overseer, 2026-12-02). This directory is read-only to
+# every masked seat; a change here is a gate-1 change.
+
+# node, the claude binary, and bd (he files and comments on beads).
+ro ~/.nvm
+ro ~/.local/bin/bd
+ro ~/.local/bin/claude
+ro ~/.local/share/claude
+ro ~/.gitconfig
+ro ~/.gitignore_global
+
+# The registry of forts.
+ro ~/.claude/civilization.json
+
+# Tool caches of this seat's own.
+mount ~/.npm <- ~/.local/share/manyhalls/cache/chronicler-npm
+mount ~/.cache <- ~/.local/share/manyhalls/cache/chronicler-xdg
+
+# The model login, shared with the fort's Claude seats (see the Herald's file
+# for why it is one directory).
+auth ~/.local/share/manyhalls/auth
+
+# EVERY OTHER FORT, read-only, secrets masked: his reach is every fort's
+# record and never any fort's secrets (covenant section 5).
+fort-ro *
+
+# NO STAGING ROOT yet (fortkit-zud.8, the Overseer's decision, still open).
+# When there is one it gets an allow-rw line here; chronicler.sh binds it.

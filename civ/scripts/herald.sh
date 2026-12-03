@@ -126,6 +126,11 @@ mask=()
 # shellcheck disable=SC1091  # resolved at runtime; build_mask fills mask[]
 source "$root/fort/scripts/lib/seat-sandbox.sh"
 require_bwrap || exit $?
+# walled posture only: this seat is the civilization's, not the fort's, and has
+# an allowlist of its own (the Overseer, 2026-12-02; lib/seat-sandbox.sh,
+# WHICH FILE). Set after sourcing the lib, which clears the variable.
+# shellcheck disable=SC2034  # read by wall_allow_load in the lib
+WALL_ALLOW_FILE="$root/civ/profiles/herald-sandbox-allow"
 build_mask claude "$root"
 # The vault is the Herald's write surface and lives under $HOME, which the mask
 # turns read-only. Re-bound writable HERE, after build_mask: nothing masked

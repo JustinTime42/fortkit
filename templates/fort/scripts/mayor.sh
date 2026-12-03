@@ -144,6 +144,13 @@ seat_identity mayor   # lib/seat-sandbox.sh — one definition, read by probe-bo
 # copied into all three launchers plus a fourth condensed copy in the lib, and
 # they still said 'Two settings' and 'THE SECOND LINE' above a single call.
 seat_build_env       # lib/seat-sandbox.sh — architecture, shared by all three seats
+# walled posture only (both do nothing under full and secrets-only): the
+# Overseer's user-level skills, commands and CLAUDE.md bound into this seat's
+# own login directory (the allowlist's login-rw and login-ro lines), and the ssh-agent socket the allowlist names, for a
+# push he approved. Each is granted by fort/scripts/sandbox-allow or not at
+# all (lib/seat-sandbox.sh, wall_user_login and wall_want_agent_socket).
+wall_user_login "$REPO" || exit $?
+wall_want_agent_socket
 # walled posture: the filter's second pass, after everything this launcher
 # appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
 # secrets-only; under walled a mask that skipped it cannot start bwrap.

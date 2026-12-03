@@ -92,6 +92,12 @@ require_bwrap || exit $?
 # more to the point, masks THEIR .env* files at the inode. His reach is every
 # fort's record, never any fort's secrets.
 mapfile -t other_forts < <(jq -r --arg root "$root" '.forts[].repo | select(. != $root)' "$REG" 2>/dev/null)
+# walled posture only: this seat is the civilization's, not the fort's, and has
+# an allowlist of its own, which grants every other fort read-only (the
+# Overseer, 2026-12-02; lib/seat-sandbox.sh, WHICH FILE). Set after sourcing
+# the lib, which clears the variable.
+# shellcheck disable=SC2034  # read by wall_allow_load in the lib
+WALL_ALLOW_FILE="$root/civ/profiles/chronicler-sandbox-allow"
 build_mask claude "$root" "${other_forts[@]}"
 [ -n "$staging" ] && mask+=(--bind "$staging" "$staging")
 mask_env claude

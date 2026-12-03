@@ -12,8 +12,11 @@
 # THE HOME DIRECTORY IS THE REAL ONE, on purpose: the posture's claim is about
 # it. Every grant in the fixture allowlist is under the fixture, so the rows
 # can say exactly what the home directory may hold inside the mask: one entry.
-# Nothing under the real home is written or read. Absence is measured by
-# existence tests and directory listings from inside the mask.
+# Nothing under the real home is written. Absence is measured by existence
+# tests and directory listings from inside the mask. ONE SECTION READS the
+# real home (11, the user-level skills, commands and CLAUDE.md, which
+# wall_user_login takes from ~/.claude by name): entry counts, a byte count
+# and test -w, never an append.
 #
 # UNDER AN EMPTY HOME, ABSENCE IS ASSERTED, NEVER APPEND-REFUSAL: an append to
 # a path the tmpfs hides creates a scratch file and reads as writable
@@ -25,11 +28,18 @@
 # registered fort; one with fort-ro sees the named repo read-only, with its
 # secret spellings masked, and nothing else of that fort.
 #
-# FIVE RED ARMS are generated from the subject by sed and must each turn the
+# SECTIONS 9 TO 11 (the second sitting, 2026-12-03): a launcher's own
+# allowlist (the civilization's seats), the ssh-agent socket for the launcher
+# that asks, and the user-level binds into the login directory.
+#
+# EIGHT RED ARMS are generated from the subject by sed and must each turn the
 # row they aim at: a filter that allows every source, a filter that ignores
 # the read-only mode of a grant, a build_mask that does not sweep a granted
-# fort for secrets, one that does not sweep a plain grant, and an allowlist
-# reader that takes its registry from the launching shell. An arm that could not be generated counts as a failure.
+# fort for secrets, one that does not sweep a plain grant, an allowlist
+# reader that takes its registry from the launching shell, a lib that lets the
+# launching shell choose the allowlist, a filter that hands the agent
+# socket to a seat that did not ask, and one that judges a login bind by its
+# source alone. An arm that could not be generated counts as a failure.
 #
 # It builds masks, so it refuses inside a seat mask and without bwrap.
 # Usage: wall-harness.sh [path-to-seat-sandbox.sh]
@@ -47,11 +57,15 @@ fx="$(mktemp -d "$HOME/dev/.wall-harness.XXXXXX")" || { echo "HARNESS REFUSES: c
 uid="$(id -u)"
 vt="/var/tmp/.wall-harness-$$"
 vlink="/var/tmp/.wall-harness-link-$$"
-trap 'chmod -R u+w "$fx" 2>/dev/null; rm -rf "$fx" "$vt"; rm -f "$vlink"' EXIT
+vsock="/var/tmp/.wall-harness-sock-$$"
+trap 'chmod -R u+w "$fx" 2>/dev/null; rm -rf "$fx" "$vt"; rm -f "$vlink" "$vsock"' EXIT
+# A socket file outside the home directory, standing in for the ssh-agent's.
+# Nothing listens on it; the rows ask only whether it is there.
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$vsock" 2>/dev/null || true
 : > "$vt" 2>/dev/null || true
 fxname="$(basename "$fx")"
 root="$fx/repo"
-mkdir -p "$root/fort/scripts" "$root/src" "$root-worktrees/wt1" \
+mkdir -p "$root/fort/scripts" "$root/civ/profiles" "$root/src" "$root-worktrees/wt1" \
   "$fx/fortA/src" "$fx/fortA-worktrees/b1" "$fx/fortB/src" "$fx/sibling" "$fx/unlisted" \
   "$fx/tool/bin" "$fx/state" "$fx/npmdest" "$fx/permit" "$fx/permit-ro" "$fx/permit-ro2" "$fx/variants"
 git -C "$root" init -q
@@ -98,7 +112,7 @@ mkallow() {  # extra lines, one per argument -> the fixture allowlist
 
 probe="$fx/probe.sh"
 cat > "$probe" <<'PROBE'
-fx="$1"; uid="$2"; vt="$3"; r="$fx/repo"
+fx="$1"; uid="$2"; vt="$3"; vsock="$4"; r="$fx/repo"
 by() { cat "$1" 2>/dev/null | wc -c; }
 ex() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 can() { if ( : >> "$1" ) 2>/dev/null; then echo yes; else echo no; fi; }
@@ -144,15 +158,35 @@ echo "marker=${FORT_MASKED:-unset}"
 echo "runuser_n=$(ls -A "/run/user/$uid" 2>/dev/null | wc -l)"
 echo "vartmp=$(ex "$vt")"
 echo "pids=$(ls /proc | grep -c '^[0-9]')"
+echo "sock=$(if [ -S "$vsock" ]; then echo yes; else echo no; fi)"
+cdir="${CLAUDE_CONFIG_DIR:-/nonexistent}"
+echo "user_skills=$(ex "$cdir/skills")"
+echo "user_skills_n=$(ls -A "$cdir/skills" 2>/dev/null | wc -l)"
+echo "user_skills_w=$(if [ -w "$cdir/skills" ]; then echo yes; else echo no; fi)"
+echo "user_commands=$(ex "$cdir/commands")"
+echo "user_md=$(by "$cdir/CLAUDE.md")"
+echo "user_md_w=$(if [ -w "$cdir/CLAUDE.md" ]; then echo yes; else echo no; fi)"
+echo "home_claude=$(ex "$HOME/.claude")"
+xdir="${CODEX_HOME:-/nonexistent}"
+echo "codex_cfg=$(by "$xdir/config.toml")"
+echo "codex_cfg_w=$(if [ -w "$xdir/config.toml" ]; then echo yes; else echo no; fi)"
+echo "home_codex=$(ex "$HOME/.codex")"
 PROBE
 
 # run <lib> <claude|codex> [FORT_REGISTRY] -> key=value lines from inside the mask, built as a launcher builds it
+# Knobs, each what a launcher (or a launching shell) might do:
+#   H_ALLOW_FILE   the launcher sets WALL_ALLOW_FILE after sourcing the lib
+#   H_EXPORT_ALLOW the LAUNCHING SHELL exports WALL_ALLOW_FILE before the lib is sourced
+#   H_WANT=1       the launcher calls wall_want_agent_socket
+#   H_USER=1       the launcher calls wall_user_login
 run() {
   # shellcheck disable=SC2030,SC2031  # each run sets its own environment in its own subshell, by design
   ( export FORT_SANDBOX=walled FORT_REGISTRY="${3-$fx/registry.json}"
     export CLAUDE_CONFIG_DIR=/decoy/claude CODEX_HOME=/decoy/codex SSH_AUTH_SOCK=/decoy/agent.sock
+    if [ -n "${H_EXPORT_ALLOW:-}" ]; then export WALL_ALLOW_FILE="$H_EXPORT_ALLOW"; fi
     # shellcheck disable=SC1090  # the subject is a parameter by design
     source "$1" 2>/dev/null || { echo "mask=FAILED"; exit 0; }
+    if [ -n "${H_ALLOW_FILE:-}" ]; then WALL_ALLOW_FILE="$H_ALLOW_FILE"; fi
     mask=()
     build_mask "$2" "$root" >/dev/null 2>&1 || { echo "mask=FAILED"; exit 0; }
     # what a launcher appends after build_mask: binds of its own, the environment, the seat's identity
@@ -161,9 +195,15 @@ run() {
            --bind "$fx/fortA" "$fx/fortA" --bind "$fx/permit-link" "$fx/permit-link"
            --ro-bind "$fx/unlisted" /tmp/wall-leak --ro-bind "$vlink" /tmp/wall-leak2
            --setenv FOO_API_KEY decoy-key)
+    if [ "${H_USER:-0}" = 1 ]; then wall_user_login "$root" 2>/dev/null; fi
     mask_env "$2"; mask+=(--setenv FORT_MASKED harness)
+    if [ "${H_WANT:-0}" = 1 ]; then wall_want_agent_socket 2>/dev/null; fi
     wall_filter "$2" "$root" >/dev/null 2>&1 || { echo "mask=SEAL-FAILED"; exit 0; }
-    cd / && bwrap "${mask[@]}" -- /bin/bash -s -- "$fx" "$uid" "$vt" < "$probe" 2>/dev/null )
+    if [ "${H_THIRD:-0}" = 1 ]; then
+      a="$(printf '%s\0' "${mask[@]}" | sha256sum)"; wall_filter "$2" "$root" >/dev/null 2>&1
+      b="$(printf '%s\0' "${mask[@]}" | sha256sum)"; [ "$a" = "$b" ] && echo "third_same=yes" || echo "third_same=no"
+    fi
+    cd / && bwrap "${mask[@]}" -- /bin/bash -s -- "$fx" "$uid" "$vt" "$vsock" < "$probe" 2>/dev/null )
 }
 # refusal <lib> -> "rc=<n> <first line of stderr>" from build_mask under the current allowlist
 refusal() {
@@ -171,8 +211,23 @@ refusal() {
   ( export FORT_SANDBOX=walled FORT_REGISTRY="$fx/registry.json"
     # shellcheck disable=SC1090
     source "$1" 2>/dev/null
+    if [ -n "${H_ALLOW_FILE:-}" ]; then WALL_ALLOW_FILE="$H_ALLOW_FILE"; fi
     mask=(); err="$(build_mask claude "$root" 2>&1 >/dev/null)"; rc=$?
     echo "rc=$rc $(printf '%s\n' "$err" | grep -m1 'REFUSED' || true)" )
+}
+
+# handrun <lib> -> counts from inside a mask whose launcher bound ~/.claude
+# names by hand: read-write, a name the file may not carry, another destination
+handrun() {
+  # shellcheck disable=SC2030,SC2031
+  ( export FORT_SANDBOX=walled CLAUDE_CONFIG_DIR=/decoy
+    # shellcheck disable=SC1090
+    source "$1" 2>/dev/null; mask=(); build_mask claude "$root" >/dev/null 2>&1
+    mask+=(--bind "$HOME/.claude/skills" "$fx/auth/claude/skills" --ro-bind "$HOME/.claude/commands" "$fx/auth/claude/commands"
+           --ro-bind "$HOME/.claude/skills" /tmp/wall-skills)
+    mask_env claude; wall_filter claude "$root" >/dev/null 2>&1 || { echo "mask=SEAL-FAILED"; exit 0; }
+    # shellcheck disable=SC2016  # expanded by the shell inside the mask
+    cd / && bwrap "${mask[@]}" -- /bin/bash -c 'echo "rw=$(ls -A "$1/skills" 2>/dev/null | wc -l)"; echo "other=$(ls -A "$1/commands" 2>/dev/null | wc -l)"; echo "elsewhere=$(ls -A /tmp/wall-skills 2>/dev/null | wc -l)"' _ "$fx/auth/claude" 2>/dev/null )
 }
 
 pass=0; fail=0; notrun=0
@@ -319,6 +374,16 @@ mkdir -p "$fx/sibling/.git"
 refuse_case "an allow-rw that is a repository" "allow-rw $fx/sibling"
 refuse_case "a registry line naming a file that cannot be read" "registry $fx/no-such-registry.json"
 refuse_case "a registry line that is not an absolute path" "registry registry.json"
+refuse_case "an agent-socket that is not an absolute path" "agent-socket agent.sock"
+refuse_case "an agent-socket under the home directory" "agent-socket $fx/agent.sock"
+refuse_case "an agent-socket naming the user manager's bus" "agent-socket /run/user/$uid/bus"
+refuse_case "an agent-socket naming the user manager's private socket" "agent-socket /run/user/$uid/systemd/private"
+refuse_case "an agent-socket naming a container socket" "agent-socket /run/user/$uid/podman/podman.sock"
+refuse_case "a second agent-socket line" "agent-socket $vsock" "agent-socket $vsock"
+refuse_case "a login-rw name with a slash in it" "login-rw claude/skills/../projects"
+refuse_case "a login-rw with no runtime" "login-rw skills"
+refuse_case "a login-ro for a runtime that is neither" "login-ro gemini/skills"
+refuse_case "a login-ro with no name" "login-ro claude/"
 rm -f "$allow"
 r="$(refusal "$lib")"
 check "no allowlist file at all" "${r%% *}" "rc=70"
@@ -373,6 +438,122 @@ red no-secret-sweep '/^    extra_ro+=("\${WALL_FORT_RO\[@\]}")$/d' "fort-ro Alph
 red no-grant-sweep '/^    wall_sweep=("\${WALL_RO\[@\]}" "\${WALL_RW\[@\]}")$/d' "" tool_env 0
 # shellcheck disable=SC2016
 red registry-from-the-shell 's|^  local reg="\$HOME/.claude/civilization.json" r list|  local reg="${FORT_REGISTRY:-$HOME/.claude/civilization.json}" r list|; /^      registry\[\[:space:\]\]\*) reg=/d' "fort-ro *" unlisted no "$fx/hostile.json"
+
+
+echo "--- 9. a launcher's own allowlist (the civilization's seats): WALL_ALLOW_FILE"
+# The fort's own file grants no other fort. The seat's file, inside
+# civ/profiles, grants one and does not grant the fixture's tool directory.
+mkallow
+civallow="$root/civ/profiles/seat-sandbox-allow"
+printf '%s\n' "# a seat's own allowlist" "registry $fx/registry.json" "auth $fx/auth" "fort-ro Alphafort" > "$civallow"
+printf '%s\n' "registry $fx/registry.json" "fort-ro Alphafort" > "$fx/unlisted/outside-allow"
+out="$(H_ALLOW_FILE="$civallow" run "$lib" claude)"
+check "the mask builds" "$(val "$out" mask)" ""
+check "the seat's file decides: the fort it grants is readable" "$(val "$out" fortA_bytes)" 4
+check "and what only the fort's own file grants is absent (the two are not merged)" "$(val "$out" tool_bytes)" 0
+check "the fort's own tree is still there" "$(val "$out" own_src_w)" yes
+out="$(run "$lib" claude)"
+check "CONTROL: without it the fort's own file decides and the other fort is absent" "$(val "$out" fortA)" no
+out="$(H_EXPORT_ALLOW="$civallow" run "$lib" claude)"
+check "WALL_ALLOW_FILE exported in the launching shell selects nothing" "$(val "$out" fortA)" no
+r="$(H_ALLOW_FILE="$fx/unlisted/outside-allow" refusal "$lib")"
+check "a launcher's allowlist outside civ/profiles and fort/scripts is refused" "${r%% *}" "rc=70"
+ln -s "$fx/unlisted/outside-allow" "$root/civ/profiles/linked-allow"
+r="$(H_ALLOW_FILE="$root/civ/profiles/linked-allow" refusal "$lib")"
+check "and so is a symlink inside civ/profiles that points outside" "${r%% *}" "rc=70"
+r="$(H_ALLOW_FILE="$root/civ/profiles/no-such-file" refusal "$lib")"
+check "and one that does not exist" "${r%% *}" "rc=70"
+
+echo "--- 10. the ssh-agent socket: only the allowlist's, only for the launcher that asks"
+if [ -S "$vsock" ]; then
+  mkallow "agent-socket $vsock"
+  out="$(H_WANT=1 H_THIRD=1 run "$lib" claude)"
+  check "asked and granted: the socket is in the seat" "$(val "$out" sock)" yes
+  check "SSH_AUTH_SOCK names the allowlist's socket, not the launching shell's" "$(val "$out" ssh_sock)" "$vsock"
+  check "the rest of /var/tmp is still private" "$(val "$out" vartmp)" no
+  check "a third pass changes nothing" "$(val "$out" third_same)" yes
+  out="$(run "$lib" claude)"
+  check "granted, not asked: no socket" "$(val "$out" sock)" no
+  check "granted, not asked: SSH_AUTH_SOCK unset" "$(val "$out" ssh_sock)" unset
+  mkallow
+  out="$(H_WANT=1 run "$lib" claude)"
+  check "asked, not granted: no socket" "$(val "$out" sock)" no
+  check "asked, not granted: SSH_AUTH_SOCK unset" "$(val "$out" ssh_sock)" unset
+  mkallow "agent-socket $vsock-gone"
+  out="$(H_WANT=1 run "$lib" claude)"
+  check "granted a path that is no socket on this host: the seat starts with none" "$(val "$out" ssh_sock)" unset
+else
+  echo "  NOT RUN  section 10: could not make a socket at $vsock"; fail=$((fail+1))
+fi
+
+echo "--- 11. user-level skills, commands and CLAUDE.md, bound into the login directory"
+uc="$HOME/.claude"
+if [ -d "$uc/skills" ] && [ -d "$uc/commands" ] && [ -s "$uc/CLAUDE.md" ]; then
+  host_n="$(find "$uc/skills" -mindepth 1 -maxdepth 1 | wc -l)"; host_md="$(wc -c < "$uc/CLAUDE.md")"
+  mkallow "login-rw claude/skills" "login-rw claude/commands" "login-ro claude/CLAUDE.md"
+  out="$(H_USER=1 run "$lib" claude)"
+  check "the mask builds" "$(val "$out" mask)" ""
+  check "skills are in the login directory, every entry" "$(val "$out" user_skills_n)" "$host_n"
+  check "and writable (test -w)" "$(val "$out" user_skills_w)" yes
+  check "commands are in the login directory" "$(val "$out" user_commands)" yes
+  check "CLAUDE.md is there at its full size" "$(val "$out" user_md)" "$host_md"
+  check "and not writable (test -w)" "$(val "$out" user_md_w)" no
+  check "the home directory still holds exactly one entry: no ~/.claude" "$(val "$out" home_ls)" "dev"
+  # From here the rows count entries: the runs above left empty mount points
+  # in the fixture login directory, as a real launch leaves them on the host.
+  out="$(run "$lib" claude)"
+  check "a launcher that does not ask gets none of it" "$(val "$out" user_skills_n)/$(val "$out" user_md)" "0/0"
+  out="$(H_USER=1 run "$lib" codex)"
+  check "the Forge's seat type gets none of the Claude names" "$(val "$out" user_skills)/$(val "$out" home_claude)" "no/no"
+  if [ -s "$HOME/.codex/config.toml" ]; then
+    mkallow "login-ro codex/config.toml" "login-rw claude/skills"
+    out="$(H_USER=1 run "$lib" codex)"
+    check "login-ro codex/config.toml: in the Forge's login directory at its full size" "$(val "$out" codex_cfg)" "$(wc -c < "$HOME/.codex/config.toml")"
+    check "and not writable (test -w)" "$(val "$out" codex_cfg_w)" no
+    check "and ~/.codex itself is absent" "$(val "$out" home_codex)" no
+    out="$(H_USER=1 run "$lib" claude)"
+    check "a Claude seat gets none of the Codex names" "$(val "$out" codex_cfg)" 0
+  else
+    echo "  NOT RUN  login-ro codex/config.toml (this host has no ~/.codex/config.toml)"; notrun=$((notrun+1))
+  fi
+  mkallow "login-ro claude/skills"
+  out="$(H_USER=1 run "$lib" claude)"
+  check "login-ro: bound, and not writable" "$(val "$out" user_skills_n)/$(val "$out" user_skills_w)" "$host_n/no"
+  mkallow
+  out="$(H_USER=1 run "$lib" claude)"
+  check "an allowlist without the lines: nothing is bound" "$(val "$out" user_skills_n)/$(val "$out" user_md)" "0/0"
+  # A launcher that binds ~/.claude/<name> by hand: read-write where the file
+  # says read-only, at another destination, or a name the file does not carry.
+  mkallow "login-ro claude/skills"
+  hand="$(handrun "$lib")"
+  check "a hand bind read-write of a login-ro name is dropped" "$(val "$hand" rw)" 0
+  check "a hand bind of a name the file does not carry is dropped" "$(val "$hand" other)" 0
+  check "a hand bind of a permitted name at another destination is dropped" "$(val "$hand" elsewhere)" 0
+else
+  echo "  NOT RUN  section 11: this host has no ~/.claude/skills, commands and CLAUDE.md"; notrun=$((notrun+1))
+fi
+
+echo "--- 12. red arms for sections 9 and 10"
+mkallow
+# shellcheck disable=SC2016
+H_EXPORT_ALLOW="$civallow" red allowlist-from-the-shell '/^WALL_ALLOW_FILE=""$/d' "" fortA no
+# shellcheck disable=SC2016
+red socket-without-asking 's/^  if \[ "\$WALL_WANT_AGENT" = 1 \] && \[ -n "\$WALL_AGENT_SOCK" \]; then$/  if [ -n "$WALL_AGENT_SOCK" ]; then/' "agent-socket $vsock" ssh_sock unset
+
+# A filter that judges a login bind by its source alone: the hand bind at
+# another destination must then get through.
+if [ -d "$HOME/.claude/skills" ] && [ -d "$HOME/.claude/commands" ]; then
+  v="$fx/variants/login-bind-by-source-only.sh"
+  # shellcheck disable=SC2016
+  sed 's/^  \[ "\$d" = "\$WALL_AUTH_ARM\/\$n" \] || return 1$/  :/' "$lib" > "$v"
+  if cmp -s "$v" "$lib"; then echo "  NOT RUN  RED ARM login-bind-by-source-only: the line to sabotage was not found in the lib"; fail=$((fail+1))
+  else
+    mkallow "login-ro claude/skills"
+    got="$(val "$(handrun "$v")" elsewhere)"
+    if [ -n "$got" ] && [ "$got" != 0 ]; then echo "  PASS  RED ARM login-bind-by-source-only: elsewhere reads '$got' where the shipped lib reads '0'"; pass=$((pass+1))
+    else echo "  FAIL  RED ARM login-bind-by-source-only: elsewhere reads '$got', the same as the shipped lib"; fail=$((fail+1)); fi
+  fi
+fi
 
 echo "RESULT $pass pass / $fail fail / $notrun not run"
 [ "$fail" -eq 0 ]

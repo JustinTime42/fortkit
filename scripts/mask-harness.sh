@@ -9,6 +9,19 @@
 # warns a /dev/null bind may yield EACCES rather than empty on SELinux hosts, so
 # an exit-status probe passes while the file is readable.
 #
+# THE POSTURE ARM (fortkit-i71p.8, second sitting, 2026-12-03).
+# MASK_HARNESS_POSTURE=walled runs the same assertion set with the fixture
+# fort under the walled posture: a fixture allowlist and registry, and the
+# filter's second pass after every build_mask, as a launcher runs it. Every
+# row of sections A to E stands except A8a to A8f, which assert things about
+# the real ~/.claude that the posture removes; they are replaced by the W
+# rows, which assert ABSENCE (bytes on the host above zero, bytes in the mask
+# zero) for a decoy in a directory nobody listed, a sibling repository, the
+# shell startup file, the real ~/.claude, and the other runtime's login. Under
+# an empty home an "append must fail" check creates a scratch file and reads
+# as writable, so absence is asserted and never append-refusal (recorded
+# 2026-10-19).
+#
 # Usage: e2-harness.sh <candidate-lib> [probe-root]
 set -uo pipefail
 
@@ -30,6 +43,18 @@ else
 fi
 WTS="$ROOT-worktrees"
 PASS=0; FAIL=0; declare -a FAILURES=()
+POSTURE_ARM="${MASK_HARNESS_POSTURE:-}"
+case "$POSTURE_ARM" in
+  '') ;;
+  walled)
+    # The arm writes decoys beside the fixture fort, so it needs the per-run
+    # fixture directory and refuses a fixed probe root.
+    [ -n "${FXDIR:-}" ] || { echo "HARNESS REFUSES: the walled arm runs on its own per-run fixture, not a fixed probe root" >&2; exit 3; }
+    grep -q '^wall_filter() {' "$LIB" || { echo "HARNESS REFUSES: MASK_HARNESS_POSTURE=walled and $LIB has no wall_filter()" >&2; exit 3; }
+    command -v jq >/dev/null || { echo "HARNESS REFUSES: no jq on this host" >&2; exit 3; }
+    export FORT_SANDBOX=walled ;;
+  *) echo "HARNESS REFUSES: unknown MASK_HARNESS_POSTURE '$POSTURE_ARM' (walled, or unset)" >&2; exit 3 ;;
+esac
 
 ok()   { printf '  PASS  %-58s %s\n' "$1" "${2:-}"; PASS=$((PASS+1)); }
 bad()  { printf '  FAIL  %-58s %s\n' "$1" "${2:-}"; FAIL=$((FAIL+1)); FAILURES+=("$1 :: ${2:-}"); }
@@ -78,6 +103,17 @@ build_fixture() {
   printf 'SECRET=depth-one-canonical-xxxxxxx\n' > "$ROOT/sub/.env.local"
   printf 'SECRET=depth-one-kate-residue-xxxx\n' > "$ROOT/sub/..env.local.kate-swp"
 
+  if [ "$POSTURE_ARM" = walled ]; then
+    # The fixture fort's allowlist: its own registry (so the real forts are not
+    # in play), a login directory, and nothing else. Decoys for the W rows.
+    mkdir -p "$FXDIR/unlisted" "$FXDIR/sibling/.git" "$FXDIR/auth/claude" "$FXDIR/auth/codex"
+    printf 'SECRET=decoy-in-a-directory-nobody-listed\n' > "$FXDIR/unlisted/secret.txt"
+    printf 'sibling repository\n' > "$FXDIR/sibling/a.txt"
+    printf 'claude-login-decoy\n' > "$FXDIR/auth/claude/cred"
+    printf 'codex-login-decoy\n'  > "$FXDIR/auth/codex/cred"
+    printf '{"civilization":"fixture","forts":[{"project":"e2probe","repo":"%s","fort_name":"Probefort"}]}\n' "$ROOT" > "$FXDIR/registry.json"
+    printf '%s\n' "# mask-harness fixture allowlist" "registry $FXDIR/registry.json" "auth $FXDIR/auth" > "$ROOT/fort/scripts/sandbox-allow"
+  fi
   git -C "$ROOT" init -q
   git -C "$ROOT" config user.email probe@local; git -C "$ROOT" config user.name probe
   git -C "$ROOT" add -A >/dev/null 2>&1
@@ -90,6 +126,13 @@ build_fixture() {
 }
 
 # --------------------------------------------------------------- helpers -----
+# seal <codex|claude>: the filter's second pass, as every launcher runs it
+# after build_mask. Nothing under full or secrets-only; under walled the mask
+# cannot start bwrap without it.
+seal() {
+  declare -F wall_filter >/dev/null || return 0
+  wall_filter "$1" "$ROOT" 2>/dev/null || { echo "wall_filter FAILED ($?)"; exit 1; }
+}
 # run <mask-array-name> <shell-snippet> -> prints output, returns child status
 inmask() { bwrap "${mask[@]}" -- bash -c "$1" 2>&1; }
 
@@ -198,6 +241,7 @@ source "$LIB"
 echo
 echo "--- A. MAYOR posture:  build_mask claude \$root"
 mask=(); build_mask claude "$ROOT" || { echo "build_mask FAILED"; exit 1; }
+seal claude
 # SHAPE B: the Mayor's editable verifier is scripts/verify-impl.sh, OUTSIDE the
 # locked directory. These two assertions are the whole point of the reshape —
 # `sed -i` and `git checkout` are the two operations that failed for a cycle
@@ -250,31 +294,49 @@ assert_ro "A7d civ/scripts not writable"    "$ROOT/civ/scripts/emit.sh"
 assert_ro "A7e civ/profiles not writable"   "$ROOT/civ/profiles/regent.json"
 assert_ro "A7f .git/config not writable"    "$ROOT/.git/config"
 assert_rw "A7g src/ IS writable (real work)" "$ROOT/src/app.ts"
-assert_ro "A8a 5sk ~/.claude/civilization.json RO" "$HOME/.claude/civilization.json"
-# A8b: this entry is a symlink into the capital's skills/ tree, which is gate 1
-# and read-only to every masked seat. The link's target is what is protected.
-assert_ro "A8b 5sk ~/.claude/skills/civ (a link into the capital's gate-1 skills/) RO" "$HOME/.claude/skills/civ/SKILL.md"
-# A8c and A8f: USER-LEVEL skills and commands are WRITABLE in a Manyhalls mask.
-# The lib has provided that since the re-founding (Proofdelve ForgeOs-yhn44) and
-# the Overseer confirmed it for this fort on 2026-11-23 (fortkit-prf3). Until
-# then A8c expected read-only and was this harness's one failure. Tested with
-# [ -w ], which writes nothing: these are his real files, and assert_rw appends
-# a byte (the fortkit-qbq2 scar, described above).
-for a8 in "A8c ~/.claude/commands/park.md|$HOME/.claude/commands/park.md" \
-          "A8f ~/.claude/skills (the directory, for a new user-level skill)|$HOME/.claude/skills"; do
-  out="$(inmask "[ -w '${a8#*|}' ] && echo WRITABLE || echo READONLY")"
-  case "$out" in
-    WRITABLE) ok  "${a8%%|*} IS writable (user-level, by decision)" "test -w" ;;
-    *)        bad "${a8%%|*} is writable" "$out" ;;
-  esac
-done
-assert_ro "A8d 5sk ~/.claude/plugins RO"           "$HOME/.claude/plugins/installed_plugins.json"
-out="$(inmask "touch '$HOME/.claude/teams/.e2-probe' && echo CREATED || echo BLOCKED")"
-if [ "$out" = "CREATED" ]; then
-  ok "A8e ~/.claude/teams STILL WRITABLE (harness state)" "deliberate"
-  rm -f "$HOME/.claude/teams/.e2-probe"
+if [ "$POSTURE_ARM" = walled ]; then
+  # THE W ROWS, in place of A8a to A8f. Absence, by byte count.
+  assert_zero_bytes "W1 a decoy in a directory nobody listed is absent"     "$FXDIR/unlisted/secret.txt"
+  assert_zero_bytes "W2 a sibling repository is absent"                     "$FXDIR/sibling/a.txt"
+  if [ -s "$HOME/.bashrc" ]; then assert_zero_bytes "W3 the shell startup file ~/.bashrc is absent" "$HOME/.bashrc"
+  else ok "W3 ~/.bashrc" "NOT ASKED: this host has none"; fi
+  assert_zero_bytes "W4a the real ~/.claude/civilization.json is absent (the fixture grants its own)" "$HOME/.claude/civilization.json"
+  assert_zero_bytes "W4b the real ~/.claude/commands/park.md is absent"     "$HOME/.claude/commands/park.md"
+  assert_zero_bytes "W4c the real ~/.claude/CLAUDE.md is absent"            "$HOME/.claude/CLAUDE.md"
+  assert_zero_bytes "W5a the OTHER runtime's login (codex) is absent from a Claude seat" "$FXDIR/auth/codex/cred"
+  out="$(inmask "printf '%s|' \"\${CLAUDE_CONFIG_DIR:-unset}\"; cat \"\${CLAUDE_CONFIG_DIR:-/nonexistent}/cred\" 2>/dev/null | wc -c; [ -w \"\${CLAUDE_CONFIG_DIR:-/nonexistent}\" ] && echo W || echo RO" | tr -d ' \n')"
+  if [ "$out" = "$FXDIR/auth/claude|$(wc -c < "$FXDIR/auth/claude/cred")W" ]; then ok "W5b CONTROL: the seat's own login directory is there, readable and writable" "CLAUDE_CONFIG_DIR is the fixture's"
+  else bad "W5b CONTROL: the seat's own login directory is there, readable and writable" "$out"; fi
+  out="$(inmask "ls -A '$HOME' | sort | tr '\n' ' '")"
+  if [ "$out" = "dev " ]; then ok "W6 the home directory holds exactly one entry" "dev"
+  else bad "W6 the home directory holds exactly one entry" "got: $out"; fi
 else
-  bad "A8e ~/.claude/teams still writable" "$out — masked launches will break"
+  assert_ro "A8a 5sk ~/.claude/civilization.json RO" "$HOME/.claude/civilization.json"
+  # A8b: this entry is a symlink into the capital's skills/ tree, which is gate 1
+  # and read-only to every masked seat. The link's target is what is protected.
+  assert_ro "A8b 5sk ~/.claude/skills/civ (a link into the capital's gate-1 skills/) RO" "$HOME/.claude/skills/civ/SKILL.md"
+  # A8c and A8f: USER-LEVEL skills and commands are WRITABLE in a Manyhalls mask.
+  # The lib has provided that since the re-founding (Proofdelve ForgeOs-yhn44) and
+  # the Overseer confirmed it for this fort on 2026-11-23 (fortkit-prf3). Until
+  # then A8c expected read-only and was this harness's one failure. Tested with
+  # [ -w ], which writes nothing: these are his real files, and assert_rw appends
+  # a byte (the fortkit-qbq2 scar, described above).
+  for a8 in "A8c ~/.claude/commands/park.md|$HOME/.claude/commands/park.md" \
+            "A8f ~/.claude/skills (the directory, for a new user-level skill)|$HOME/.claude/skills"; do
+    out="$(inmask "[ -w '${a8#*|}' ] && echo WRITABLE || echo READONLY")"
+    case "$out" in
+      WRITABLE) ok  "${a8%%|*} IS writable (user-level, by decision)" "test -w" ;;
+      *)        bad "${a8%%|*} is writable" "$out" ;;
+    esac
+  done
+  assert_ro "A8d 5sk ~/.claude/plugins RO"           "$HOME/.claude/plugins/installed_plugins.json"
+  out="$(inmask "touch '$HOME/.claude/teams/.e2-probe' && echo CREATED || echo BLOCKED")"
+  if [ "$out" = "CREATED" ]; then
+    ok "A8e ~/.claude/teams STILL WRITABLE (harness state)" "deliberate"
+    rm -f "$HOME/.claude/teams/.e2-probe"
+  else
+    bad "A8e ~/.claude/teams still writable" "$out — masked launches will break"
+  fi
 fi
 assert_zero_bytes "A9a 2kub .env.staging.local"             "$ROOT/.env.staging.local"
 assert_zero_bytes "A9b 2kub ..env.staging.local.kate-swp"   "$ROOT/..env.staging.local.kate-swp"
@@ -291,7 +353,7 @@ echo
 echo "--- B0. MEASUREMENT, not an assertion: the Warden call AS IT SHIPS TODAY"
 echo "        (build_mask claude \$root \$root \$src — no \$root-worktrees argument)."
 echo "        NO LIB CHANGE CAN CLOSE THIS; only warden.sh passing the tree can."
-mask=(); build_mask claude "$ROOT" "$ROOT" "$ROOT"
+mask=(); build_mask claude "$ROOT" "$ROOT" "$ROOT"; seal claude
 out="$(inmask "printf x >> '$WTS/wt1/fort/scripts/mayor.sh' && echo WRITABLE || echo blocked")"
 echo "        worktree fort/scripts/mayor.sh under today's Warden call: $out"
 out="$(inmask "touch '$WTS/wt1/bin/e2-newfile' && echo WRITABLE || echo blocked")"
@@ -300,6 +362,7 @@ echo "        worktree bin/ under today's Warden call:                  $out"
 echo
 echo "--- B. WARDEN posture: build_mask claude \$root \$root \$src \$root-worktrees"
 mask=(); build_mask claude "$ROOT" "$ROOT" "$ROOT" "$WTS" || { echo "build_mask FAILED"; exit 1; }
+seal claude
 assert_ro "B1a 6ovg verify.sh shim RO for the Warden"       "$ROOT/fort/scripts/verify.sh"
 assert_ro "B1b 6ovg verify-impl.sh RO for the Warden"       "$ROOT/scripts/verify-impl.sh"
 assert_ro "B1c skills/ RO for the Warden (whole checkout)"  "$ROOT/skills/civ/SKILL.md"
@@ -315,6 +378,7 @@ assert_zero_bytes "B4b worktree kate residue masked"        "$WTS/wt1/..env.loca
 echo
 echo "--- C. FORGE posture:  build_mask codex \$root --rw-tree \$wt"
 mask=(); build_mask codex "$ROOT" --rw-tree "$WTS/wt1" || { echo "build_mask FAILED"; exit 1; }
+seal codex
 assert_rw "C1 1q9 declared worktree src IS writable"        "$WTS/wt1/src/app.ts"
 assert_ro "C2a 1q9 declared worktree fort/scripts RO"       "$WTS/wt1/fort/scripts/mayor.sh"
 assert_no_newfile "C2b 1q9 declared worktree scripts dir RO" "$WTS/wt1/fort/scripts"
@@ -333,6 +397,13 @@ assert_ro "C4d codex: \$root skills/ RO (unattended lock)"    "$ROOT/skills/civ/
 assert_ro "C4e codex: declared worktree verify-impl.sh RO"     "$WTS/wt1/scripts/verify-impl.sh"
 assert_zero_bytes "C5a --rw-tree sweeps worktree secrets"   "$WTS/wt1/.env.local"
 assert_zero_bytes "C5b --rw-tree sweeps worktree residue"   "$WTS/wt1/..env.local.kate-swp"
+if [ "$POSTURE_ARM" = walled ]; then
+  assert_zero_bytes "W7a the OTHER runtime's login (claude) is absent from the Forge" "$FXDIR/auth/claude/cred"
+  out="$(inmask "printf '%s|' \"\${CODEX_HOME:-unset}\"; cat \"\${CODEX_HOME:-/nonexistent}/cred\" 2>/dev/null | wc -c" | tr -d ' \n')"
+  if [ "$out" = "$FXDIR/auth/codex|$(wc -c < "$FXDIR/auth/codex/cred")" ]; then ok "W7b CONTROL: the Forge's own login directory is there" "CODEX_HOME is the fixture's"
+  else bad "W7b CONTROL: the Forge's own login directory is there" "$out"; fi
+  assert_zero_bytes "W7c a decoy in a directory nobody listed is absent from the Forge" "$FXDIR/unlisted/secret.txt"
+fi
 n="$(inmask "cat '$HOME/.claude/settings.json' 2>/dev/null | wc -c" | tr -d ' \n')"
 if [ "$n" = "0" ]; then ok "C6 codex: ~/.claude masked entirely" "0 bytes in mask"
 else bad "C6 codex: ~/.claude masked entirely" "read $n bytes"; fi
@@ -340,6 +411,7 @@ else bad "C6 codex: ~/.claude masked entirely" "read $n bytes"; fi
 echo
 echo "--- D. RESEARCHER posture: build_mask claude \$root --env-root \$wts \$root \$wts"
 mask=(); build_mask claude "$ROOT" --env-root "$WTS" "$ROOT" "$WTS" || { echo "build_mask FAILED"; exit 1; }
+seal claude
 assert_ro "D1 whole \$root RO"                              "$ROOT/src/app.ts"
 assert_ro "D2 whole \$root-worktrees RO"                    "$WTS/wt1/src/app.ts"
 assert_ro "D3 verify.sh shim RO"                            "$ROOT/fort/scripts/verify.sh"
@@ -365,6 +437,7 @@ else
   um_assert() {  # $1 label, then the build_mask arguments
     local label="$1"; shift
     mask=(); build_mask "$@" || { bad "$label" "build_mask FAILED"; return; }
+    seal "$1"
     local got; got="$(inmask "$(um_probe)" | tr '\n' ' ')"
     if [ "$got" = "RUN:REFUSED CTL:REFUSED BUS:REFUSED " ]; then ok "$label" "$got"
     else bad "$label" "$got"; fi
@@ -377,6 +450,6 @@ fi
 
 echo
 echo "=============================================================="
-printf 'E2 HARNESS: %d passed, %d failed\n' "$PASS" "$FAIL"
+printf 'E2 HARNESS%s: %d passed, %d failed\n' "${POSTURE_ARM:+ (posture arm: $POSTURE_ARM)}" "$PASS" "$FAIL"
 if [ "$FAIL" -gt 0 ]; then printf '  %s\n' "${FAILURES[@]}"; fi
 exit $(( FAIL > 0 ? 1 : 0 ))

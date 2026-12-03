@@ -212,3 +212,67 @@ Recorded, not changed:
 - A symlink source is resolved when the filter runs, not when bwrap mounts
   it; a seat running at that moment with write access to a granted tree could
   swap a path in between (finding 9).
+
+## 10. As built, second sitting (2026-12-03, session 2026-12-03T091332)
+
+Appended by the Regent (model fable). Manyhalls still runs `secrets-only`. No
+fort runs `walled`, and no model session has run under it.
+
+Built:
+
+1. **The two logins are ready to be made.** The directories exist
+   (`~/.local/share/manyhalls/auth/claude` and `auth/codex`, mode 700). Both
+   spellings were measured with each CLI's own status command: against the
+   fort's directory "not logged in", against the Overseer's own "logged in".
+   The commands are in `fort/scripts/sandbox-allow`. The Overseer runs them.
+2. **The Overseer's own runtime files, bound into the login directory.** Two
+   new directives, `login-rw <runtime>/<name>` and `login-ro <runtime>/<name>`,
+   and one function a launcher calls, `wall_user_login`. Manyhalls's file
+   carries his Claude skills and commands read-write and `CLAUDE.md` read-only
+   (the Mayor's and the Workbench's launchers ask), and his Codex
+   `config.toml`, `rules` and `AGENTS.md` read-only (the Forge's launcher
+   asks). Nothing appears at `~/.claude` or `~/.codex`. The filter judges such
+   a bind by both ends: the source must be `~/.<runtime>/<name>` and the
+   destination `<login>/<name>`.
+   Departure from the first sitting's note, which said `mount` lines: a
+   `mount` reaches every seat and binds before the login directory does, so it
+   would have been hidden by it and would have reached the Warden.
+   His user `settings.json` is not carried.
+3. **The Mayor's agent socket.** `agent-socket <path>` in the allowlist names
+   the socket (`@UID@` is the user's numeric id). `mayor.sh` asks for it with
+   `wall_want_agent_socket`; no other launcher does. The path is never the
+   launching shell's `SSH_AUTH_SOCK`. The user manager's and the container
+   sockets are refused by name.
+4. **The civilization seats have allowlists of their own**, as he approved on
+   2026-12-02: `civ/profiles/herald-sandbox-allow` and
+   `civ/profiles/chronicler-sandbox-allow`. Each launcher names its file to
+   the filter in `WALL_ALLOW_FILE` after sourcing the lib, which clears that
+   variable, so a value in the launching shell selects nothing. The file must
+   resolve inside `civ/profiles/` or `fort/scripts/` of the same root. Both
+   files carry `fort-ro *`: the Chronicler reads every fort, and the Herald's
+   digest command reads every fort's record from inside his mask. Manyhalls's
+   own file still has no `fort-ro` line.
+   Both seats share the fort's Claude login directory, because a second copy
+   of a rotating credential invalidates the first. They can therefore read
+   the fort seats' transcripts in it. That is less than `full` shows them.
+5. **The posture arm of `scripts/mask-harness.sh`**
+   (`MASK_HARNESS_POSTURE=walled`), a verifier step of its own,
+   `mask-harness-walled`.
+6. **The third table.** `fort/scripts/probe-boundaries.sh` and
+   `probe-forge-masks.sh` accept `walled`, run the filter's second pass in
+   every posture build, and carry a walled table (`walled-home`,
+   `walled-login`, `walled-agent-socket`, `walled-login-binds`). Three existing
+   rows have a walled reading (`seat-mask-live`, `three-lists`, `atuin-rw`).
+   `FORGE_SMOKE` gains probe 25 and walled wordings of probes 11, 12 and 17;
+   `WARDEN_SMOKE` gains probe 16.
+
+Not done, for the third sitting: the two logins themselves; a real session of
+each seat under the posture, with `/proc/<pid>/mountinfo` read from the host;
+both smokes and the probe's tier 3 run under `walled` (they need the logins);
+a founded fort's seats under the posture.
+
+Not measured, and stated so nobody reads a green harness as covering it:
+whether Claude Code reads skills, commands and `CLAUDE.md` from
+`CLAUDE_CONFIG_DIR`, and whether Codex reads `config.toml`, `rules` and
+`AGENTS.md` from `CODEX_HOME`, as each reads them from its default directory.
+The harness shows the files are there. Only a session shows they are used.

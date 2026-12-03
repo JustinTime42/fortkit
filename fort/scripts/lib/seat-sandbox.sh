@@ -1050,11 +1050,40 @@ FORT_SSH_CONFIG
 #                        ~/.claude/civilization.json. For harness fixtures.
 #                        FORT_REGISTRY in the launching shell is NOT honoured
 #                        here: under walled the registry grants.
+#   agent-socket <path>  the ssh-agent socket, by its absolute path OUTSIDE
+#                        the home directory (@UID@ is the user's numeric id).
+#                        Not bound here: a launcher that
+#                        calls wall_want_agent_socket before its second pass
+#                        gets this one socket back over the private
+#                        /run/user/<uid>, with SSH_AUTH_SOCK naming it. The
+#                        path is this file's and never the launching
+#                        shell's SSH_AUTH_SOCK. No line, no socket, whoever
+#                        asks. The user manager's and the container sockets
+#                        are refused by name.
 # A plain ro/rw/mount/allow line may not name a path inside another registered
 # fort, or one that contains it. fort-ro is the only way in. A plain ro or rw
 # directory is swept for secret spellings as the fort's tree is (to the same
 # depth, 4). An allow-ro or allow-rw path may not be a repository: the
 # launcher's bind of it comes after the masks. A comment goes on its own line.
+#
+# WHICH FILE. fort/scripts/sandbox-allow, for every seat of the fort. A
+# launcher of a seat that is not the fort's (the civilization's Herald and
+# Chronicler) sets WALL_ALLOW_FILE, after sourcing this lib, to a file inside
+# civ/profiles/ or fort/scripts/ of the same root: both are read-only to every
+# seat. Any other path is refused. The variable is cleared when this lib is
+# sourced, so a value exported in the launching shell never selects a file.
+#
+# THE OVERSEER'S OWN RUNTIME FILES (wall_user_login, below). A seat's login
+# directory is the fort's own, so his ~/.claude/skills, ~/.claude/commands and
+# ~/.claude/CLAUDE.md, and his ~/.codex/config.toml and ~/.codex/rules, are
+# not in it.
+#   login-rw <runtime>/<name>   ~/.<runtime>/<name> may be bound INTO that
+#   login-ro <runtime>/<name>   runtime's login directory, at <login>/<name>,
+#                        read-write or read-only, by a launcher that calls
+#                        wall_user_login. <runtime> is claude or codex; <name>
+#                        is one path component. Nothing appears at ~/.claude or
+#                        ~/.codex, a seat gets only its own runtime's names,
+#                        and a seat whose launcher does not ask gets none.
 #
 # Mode is enforced: a read-write bind whose source is granted read-only is
 # dropped. A /dev/null or tmpfs mask on a path the empty home already hides is
@@ -1065,16 +1094,19 @@ FORT_SSH_CONFIG
 # Also outside $HOME: /run/user/<uid> and /var/tmp become private, and every
 # seat gets its own pid namespace. SSH_AUTH_SOCK and every credential-shaped
 # variable are dropped from the environment.
-# NOT BUILT YET (later sittings of fortkit-i71p.8): the logins themselves, the
-# Mayor's agent socket for an approved push, the civilization seats' grants,
-# and the probe's and the smokes' third expected table. Until those land no
-# fort of this civilization runs walled.
+# NOT DONE YET (the third sitting of fortkit-i71p.8): a real session of each
+# seat under the posture. Until that is measured no fort of this civilization
+# runs walled.
 # ============================================================================
 WALL_SENTINEL=--wall-unsealed
 WALL_RO=(); WALL_RW=(); WALL_PERMIT_RO=(); WALL_PERMIT_RW=()
 WALL_MOUNT_SRC=(); WALL_MOUNT_DST=(); WALL_FORT_RO=(); WALL_OWN=()
 WALL_F_REPO=(); WALL_F_NAME=(); WALL_F_PROJ=()
 WALL_AUTH=""; WALL_AUTH_ARM=""
+# Cleared at source time on purpose: a launcher sets these AFTER sourcing, so a
+# value exported in the launching shell never reaches the filter.
+WALL_ALLOW_FILE=""
+WALL_AGENT_SOCK=""; WALL_WANT_AGENT=0; WALL_LOGIN_RW=(); WALL_LOGIN_RO=()
 
 _wall_trim() {  # $1 -> the same text without leading or trailing whitespace
   local s="$1"
@@ -1119,12 +1151,22 @@ wall_allow_load() {
   local root="$1" file="$1/fort/scripts/sandbox-allow"
   WALL_RO=(); WALL_RW=(); WALL_PERMIT_RO=(); WALL_PERMIT_RW=()
   WALL_MOUNT_SRC=(); WALL_MOUNT_DST=(); WALL_FORT_RO=(); WALL_OWN=()
-  WALL_F_REPO=(); WALL_F_NAME=(); WALL_F_PROJ=(); WALL_AUTH=""
-  if [ ! -r "$file" ]; then
-    echo "seat-sandbox: walled REFUSED: no readable allowlist at $file" >&2; return 70
-  fi
+  WALL_F_REPO=(); WALL_F_NAME=(); WALL_F_PROJ=(); WALL_AUTH=""; WALL_AGENT_SOCK=""
+  WALL_LOGIN_RW=(); WALL_LOGIN_RO=()
   local here_real here_main
   here_real="$(readlink -f "$root" 2>/dev/null || printf '%s' "$root")"
+  if [ -n "${WALL_ALLOW_FILE:-}" ]; then
+    # A launcher named its own allowlist. It must resolve inside one of the two
+    # directories of this root that no seat can write.
+    file="$(readlink -f -- "$WALL_ALLOW_FILE" 2>/dev/null || true)"
+    case "$file" in
+      "$here_real"/civ/profiles/?*|"$here_real"/fort/scripts/?*) ;;
+      *) echo "seat-sandbox: walled REFUSED: the launcher's allowlist ($WALL_ALLOW_FILE) is not a file inside civ/profiles or fort/scripts of $root" >&2; return 70 ;;
+    esac
+  fi
+  if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    echo "seat-sandbox: walled REFUSED: no readable allowlist at $file" >&2; return 70
+  fi
   here_main="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   here_main="$(readlink -f "${here_main%/.git}" 2>/dev/null || printf '%s' "$here_real")"
   [ -n "$here_main" ] || here_main="$here_real"
@@ -1185,6 +1227,39 @@ wall_allow_load() {
     esac
     case "$kind" in
       registry) ;;   # read above
+      login-rw|login-ro)
+        case "$rest" in
+          claude/?*|codex/?*) ;;
+          *) echo "seat-sandbox: walled REFUSED: $file line $lineno: $kind wants claude/<name> or codex/<name>" >&2; return 70 ;;
+        esac
+        case "${rest#*/}" in
+          .|..|*/*|*[[:space:]]*)
+            echo "seat-sandbox: walled REFUSED: $file line $lineno: $kind wants one name under the runtime's directory, with no slash" >&2; return 70 ;;
+        esac
+        if [ "$kind" = login-rw ]; then WALL_LOGIN_RW+=("$rest"); else WALL_LOGIN_RO+=("$rest"); fi ;;
+      agent-socket)
+        # The one directive whose path is outside the home directory. Refused
+        # by name: the doors build_mask masks in every posture (the user
+        # manager's three sockets, Docker's and Podman's). @UID@ in the path
+        # is this user's numeric id, so one line serves any host's
+        # /run/user/<uid>.
+        rest="${rest//@UID@/$(id -u)}"
+        case "$rest" in
+          /*) ;;
+          *) echo "seat-sandbox: walled REFUSED: $file line $lineno: agent-socket wants an absolute path" >&2; return 70 ;;
+        esac
+        case "$rest/" in
+          */../*|*/./*|*//*|"$HOME"/*)
+            echo "seat-sandbox: walled REFUSED: $file line $lineno: agent-socket '$rest' must be a plain path outside the home directory" >&2; return 70 ;;
+        esac
+        case "$rest" in
+          */bus|*/systemd/*|*docker.sock|*podman.sock|*/podman/*)
+            echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is a user-manager or container socket, never an agent socket" >&2; return 70 ;;
+        esac
+        if [ -n "$WALL_AGENT_SOCK" ]; then
+          echo "seat-sandbox: walled REFUSED: $file line $lineno: a second agent-socket line" >&2; return 70
+        fi
+        WALL_AGENT_SOCK="$rest" ;;
       ro|rw|allow-ro|allow-rw|auth)
         if ! p="$(_wall_path "$rest")"; then
           echo "seat-sandbox: walled REFUSED: $file line $lineno: '$rest' is not a path under the home directory" >&2; return 70
@@ -1268,6 +1343,26 @@ _wall_src_ok() {  # $1 a bind source, $2 ro|rw (how it is being bound) -> 0 if i
   return 0
 }
 
+# A LOGIN BIND is the one bind judged by BOTH ends: ~/.<runtime>/<name> bound
+# at <this seat's login directory>/<name>, where a login-rw or login-ro line
+# names <runtime>/<name> and <runtime> is this seat's own. The source must be
+# what it resolves to, and a read-write bind needs login-rw.
+_wall_login_bind() {  # $1 source, $2 destination, $3 ro|rw
+  local s="$1" d="$2" n w arm
+  [ -n "$WALL_AUTH_ARM" ] || return 1
+  arm="${WALL_AUTH_ARM##*/}"
+  case "$s" in "$HOME/.$arm/"?*) ;; *) return 1 ;; esac
+  n="${s#"$HOME/.$arm/"}"
+  case "$n" in */*) return 1 ;; esac
+  [ "$d" = "$WALL_AUTH_ARM/$n" ] || return 1
+  [ "$(readlink -f -- "$s" 2>/dev/null)" = "$s" ] || return 1
+  for w in "${WALL_LOGIN_RW[@]}"; do [ "$w" = "$arm/$n" ] && return 0; done
+  if [ "$3" = ro ]; then
+    for w in "${WALL_LOGIN_RO[@]}"; do [ "$w" = "$arm/$n" ] && return 0; done
+  fi
+  return 1
+}
+
 # A mask (a /dev/null bind or a tmpfs) whose DESTINATION is under the home
 # directory but under nothing a seat can see hides a path the empty home
 # already hides. It is dropped. Masks on visible paths (a secret spelling in
@@ -1323,7 +1418,9 @@ wall_filter() {
         if [ "$((i + 2))" -ge "$n" ]; then echo "wall_filter: REFUSED: truncated $opt" >&2; return 70; fi
         src="${mask[i+1]}"; dst="${mask[i+2]}"
         case "$opt" in --ro-bind|--ro-bind-try) mode=ro ;; *) mode=rw ;; esac
-        if [ "$opt" = --ro-bind ] && [ "$src" = "$HOME" ] && [ "$dst" = "$HOME" ]; then
+        if [ "$WALL_WANT_AGENT" = 1 ] && [ -n "$WALL_AGENT_SOCK" ] && [ "$dst" = "$WALL_AGENT_SOCK" ]; then
+          : # for the launcher that asked, any bind or mask AT the agent socket is dropped here and the socket is set at the end
+        elif [ "$opt" = --ro-bind ] && [ "$src" = "$HOME" ] && [ "$dst" = "$HOME" ]; then
           out+=(--tmpfs "$HOME")
           if [ "$already" -eq 0 ]; then
             for p in "${WALL_RO[@]}"; do
@@ -1340,7 +1437,7 @@ wall_filter() {
           fi
         elif [ "$src" = /dev/null ]; then
           if ! _wall_redundant_mask "$dst"; then out+=("$opt" "$src" "$dst"); fi
-        elif _wall_src_ok "$src" "$mode"; then
+        elif _wall_src_ok "$src" "$mode" || _wall_login_bind "$src" "$dst" "$mode"; then
           out+=("$opt" "$src" "$dst")
         else
           dropped+=("$opt $src")
@@ -1375,6 +1472,17 @@ wall_filter() {
     out+=(--tmpfs "/run/user/$uid" --tmpfs /var/tmp)
     if [ "$has_pid" -eq 0 ]; then out+=(--unshare-pid --proc /proc); fi
   fi
+  # The ssh-agent socket, for the launcher that asked (wall_want_agent_socket)
+  # and only when the allowlist names one. After the tmpfs over /run/user/<uid>,
+  # which stands earlier in the mask on every pass. The socket must exist and be
+  # a socket as it resolves: a path a seat could have replaced is not bound.
+  if [ "$WALL_WANT_AGENT" = 1 ] && [ -n "$WALL_AGENT_SOCK" ]; then
+    if [ -S "$WALL_AGENT_SOCK" ] && [ "$(readlink -f -- "$WALL_AGENT_SOCK" 2>/dev/null)" = "$WALL_AGENT_SOCK" ]; then
+      out+=(--bind "$WALL_AGENT_SOCK" "$WALL_AGENT_SOCK" --setenv SSH_AUTH_SOCK "$WALL_AGENT_SOCK")
+    else
+      echo "seat-sandbox: walled: the allowlist's agent-socket ($WALL_AGENT_SOCK) is not a socket on this host now; the seat gets none" >&2
+    fi
+  fi
   # The seat's own login, last: mask_env appends --clearenv after build_mask,
   # and bwrap applies environment options in order.
   if [ -n "$WALL_AUTH_ARM" ]; then
@@ -1394,7 +1502,8 @@ wall_filter() {
         if [ "${mask[k+1]}" = "$HOME" ]; then
           echo "wall_filter: REFUSED: the home directory itself is bound" >&2; return 70
         fi
-        if [ "${mask[k+1]}" != /dev/null ] && ! _wall_src_ok "${mask[k+1]}" "$mode"; then
+        if [ "${mask[k+1]}" != /dev/null ] && ! _wall_src_ok "${mask[k+1]}" "$mode" \
+           && ! _wall_login_bind "${mask[k+1]}" "${mask[k+2]:-}" "$mode"; then
           echo "wall_filter: REFUSED: disallowed source survived: ${mask[k+1]}" >&2; return 70
         fi
         k=$((k + 2)) ;;
@@ -1412,6 +1521,46 @@ wall_filter() {
     echo "seat-sandbox: walled: dropped ${#dropped[@]} bind(s) with a source under the home directory and no grant (FORT_WALL_VERBOSE=1 lists them)" >&2
     if [ -n "${FORT_WALL_VERBOSE:-}" ]; then printf '  %s\n' "${dropped[@]}" >&2; fi
   fi
+  return 0
+}
+
+# wall_want_agent_socket -- a launcher calls this before its second pass to
+# ask for the ssh-agent socket the allowlist names (the Mayor's approved
+# push). It grants nothing by itself: with no agent-socket line the filter
+# gives no socket. Does nothing outside walled, where mask_env passes
+# SSH_AUTH_SOCK to Claude seats as it always has.
+wall_want_agent_socket() {
+  WALL_WANT_AGENT=1
+}
+
+# wall_user_login <root> -- a launcher calls this after build_mask and before
+# its second pass. For every login-rw and login-ro line of THIS seat's runtime
+# whose name exists under ~/.claude or ~/.codex, it appends a bind of that
+# name INTO the seat's login directory. The login directory's own bind stands
+# earlier in the mask, so these land on top of it. The mount point is made in
+# the login directory on the host first: bwrap would make it anyway. The
+# filter's second pass judges every one of these binds again
+# (_wall_login_bind). Does nothing outside walled, and nothing for a fort with
+# no auth line.
+# shellcheck disable=SC2034  # mask is consumed by the sourcing script
+wall_user_login() {
+  local root="$1" e n src dst opt=--bind arm
+  [ "$(fort_posture "$root")" = walled ] || return 0
+  if [ -z "$WALL_AUTH_ARM" ] || [ ! -d "$WALL_AUTH_ARM" ]; then return 0; fi
+  arm="${WALL_AUTH_ARM##*/}"
+  for e in "${WALL_LOGIN_RW[@]}" -- "${WALL_LOGIN_RO[@]}"; do
+    if [ "$e" = -- ]; then opt=--ro-bind; continue; fi
+    case "$e" in "$arm"/*) ;; *) continue ;; esac
+    n="${e#*/}"; src="$HOME/.$arm/$n"; dst="$WALL_AUTH_ARM/$n"
+    if [ -d "$src" ]; then
+      ( umask 077; mkdir -p "$dst" ) || return 70
+    elif [ -f "$src" ]; then
+      [ -e "$dst" ] || ( umask 077; : > "$dst" ) || return 70
+    else
+      continue
+    fi
+    mask+=("$opt" "$src" "$dst")
+  done
   return 0
 }
 

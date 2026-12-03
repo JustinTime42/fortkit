@@ -1,0 +1,38 @@
+# herald-sandbox-allow: what the Herald may see of the home directory under
+# the WALLED posture (fortkit-i71p.8, second sitting, 2026-12-03). Read only
+# when fort/scripts/sandbox-posture says walled; civ/scripts/herald.sh names
+# this file to the filter. The grammar is in fort/scripts/lib/seat-sandbox.sh,
+# above wall_allow_load. A comment goes on its own line.
+#
+# The Herald is a seat of the civilization, not of Manyhalls, so it has a file
+# of its own and Manyhalls's fort/scripts/sandbox-allow stays without a
+# fort-ro line (the Overseer, 2026-12-02). This directory is read-only to
+# every masked seat; a change here is a gate-1 change.
+
+# node (the digest and the lint run on it) and the claude binary.
+ro ~/.nvm
+ro ~/.local/bin/claude
+ro ~/.local/share/claude
+
+# The registry of forts: the digest reads it.
+ro ~/.claude/civilization.json
+
+# Tool caches of this seat's own. The host's, and the fort seats', stay out.
+mount ~/.npm <- ~/.local/share/manyhalls/cache/herald-npm
+mount ~/.cache <- ~/.local/share/manyhalls/cache/herald-xdg
+
+# The vault: the Herald's write surface. herald.sh binds it, and binds the
+# brand-voice document inside it read-only on top.
+allow-rw ~/Documents/Obsidian Vault/herald
+
+# The model login. Shared with the fort's Claude seats: one login directory,
+# because a second copy of a rotating credential invalidates the first. The
+# Herald can therefore read those seats' transcripts in it, which is less than
+# full shows it today (all of ~/.claude).
+auth ~/.local/share/manyhalls/auth
+
+# EVERY OTHER FORT, read-only, secrets masked: `node src/cli.ts digest` reads
+# each fort's record from inside this seat's mask. What the Herald may open
+# with its own tools is narrower and is its permission profile's business
+# (civ/profiles/herald-settings.json: the digest only).
+fort-ro *

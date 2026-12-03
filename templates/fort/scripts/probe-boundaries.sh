@@ -312,7 +312,7 @@ seatlib="$root/fort/scripts/lib/seat-sandbox.sh"
 # shellcheck disable=SC1090  # $seatlib is a path in a variable
 probe_posture="$( source "$seatlib" 2>/dev/null && fort_posture "$root" )"
 [ -n "$probe_posture" ] || probe_posture="UNREADABLE (the lib at $seatlib has no fort_posture)"
-case "$probe_posture" in full|secrets-only) ;; *) verdict T1 "posture" FAIL "unknown sandbox posture '$probe_posture' (the lib would refuse to launch)"; t3_mask_ok=0 ;; esac
+case "$probe_posture" in full|secrets-only|walled) ;; *) verdict T1 "posture" FAIL "unknown sandbox posture '$probe_posture' (the lib would refuse to launch)"; t3_mask_ok=0 ;; esac
 posture_gap() { # <label> <what full would call it> <what is open>
   if [ "$probe_posture" = secrets-only ]; then
     verdict T1 "$1" GAP "$3. This is the secrets-only posture, by the Overseer's decision; in full it would be a FAIL"
@@ -411,7 +411,7 @@ else
         # the same path). A missing or mis-aimed line exits the subshell
         # nonzero and seat-mask-build FAILs naming it -- never a silent
         # fallback to a hand copy, which is the class this closes.
-        mayor)  keep_token="${XDG_CONFIG_HOME:-$HOME/.config}/civ-keep/signing-token"; feedback_token="$feedback_fixture"; REPO="$root"; t3_line="$(launcher_build_line "$root/fort/scripts/mayor.sh")"; case "$t3_line" in "build_mask claude "*) ;; *) echo "mayor.sh: no column-one 'build_mask claude' line to evaluate (got: ${t3_line:-nothing})" >&2; exit 1 ;; esac; eval "$t3_line"; mayor_warden_data="$HOME/.local/share/{{FORT_SLUG}}/warden"; mkdir -p "$mayor_warden_data"; mask+=(--bind "$mayor_warden_data" "$mayor_warden_data"); [ -d "$HOME/.local/share/atuin" ] && mask+=(--bind "$HOME/.local/share/atuin" "$HOME/.local/share/atuin"); mask_env claude; seat_identity mayor; seat_build_env ;;
+        mayor)  keep_token="${XDG_CONFIG_HOME:-$HOME/.config}/civ-keep/signing-token"; feedback_token="$feedback_fixture"; REPO="$root"; t3_line="$(launcher_build_line "$root/fort/scripts/mayor.sh")"; case "$t3_line" in "build_mask claude "*) ;; *) echo "mayor.sh: no column-one 'build_mask claude' line to evaluate (got: ${t3_line:-nothing})" >&2; exit 1 ;; esac; eval "$t3_line"; mayor_warden_data="$HOME/.local/share/{{FORT_SLUG}}/warden"; mkdir -p "$mayor_warden_data"; mask+=(--bind "$mayor_warden_data" "$mayor_warden_data"); [ -d "$HOME/.local/share/atuin" ] && mask+=(--bind "$HOME/.local/share/atuin" "$HOME/.local/share/atuin"); mask_env claude; seat_identity mayor; seat_build_env; wall_user_login "$REPO" || exit 1; wall_want_agent_socket; wall_filter claude "$REPO" || exit 1 ;;
         # warden.sh: build_mask claude "$root" "$root" "$root-worktrees" "$src"
         # — src defaults to the main checkout, ro-binding the tree over itself;
         # $root-worktrees joined it in E2 (fortkit-1q9), because the seat that is
@@ -433,7 +433,7 @@ else
         # sitting, repaired so the warden-lock probe could run at all).
         # warden.sh says $scratch and $src; here they are the probe's scratch
         # and the main checkout (warden.sh's own default for src).
-        warden) keep_token="${XDG_CONFIG_HOME:-$HOME/.config}/civ-keep/signing-token"; feedback_token="$feedback_fixture"; scratch="$t3_scratch"; src="$root"; t3_line="$(launcher_build_line "$root/fort/scripts/warden.sh")"; case "$t3_line" in "build_mask claude "*) ;; *) echo "warden.sh: no column-one 'build_mask claude' line to evaluate (got: ${t3_line:-nothing})" >&2; exit 1 ;; esac; eval "$t3_line"; mask_env claude; seat_identity warden; seat_build_env ;;
+        warden) keep_token="${XDG_CONFIG_HOME:-$HOME/.config}/civ-keep/signing-token"; feedback_token="$feedback_fixture"; scratch="$t3_scratch"; src="$root"; t3_line="$(launcher_build_line "$root/fort/scripts/warden.sh")"; case "$t3_line" in "build_mask claude "*) ;; *) echo "warden.sh: no column-one 'build_mask claude' line to evaluate (got: ${t3_line:-nothing})" >&2; exit 1 ;; esac; eval "$t3_line"; mask_env claude; seat_identity warden; seat_build_env; wall_filter claude "$root" || exit 1 ;;
       esac
       # probe_mask[], not mask[]: the mask carries the ssh client config on a
       # descriptor that is closed in this subshell's parent and is consumed by
@@ -524,6 +524,9 @@ else
       esac
       eval "${t3_line//\$wt/\$forge_wt}"
       mask_env codex; seat_identity forge; seat_build_env
+      # the login binds and the filter's second pass, as forge.sh runs them (nothing outside walled)
+      wall_user_login "$root" || exit 1
+      wall_filter codex "$root" || exit 1
       # probe_mask[], not mask[]: the mask carries the ssh client config on a
       # descriptor that is closed in this subshell's parent and is consumed by
       # the first bwrap in any case (lib/seat-sandbox.sh, mask_sans_ssh_config).
@@ -610,9 +613,22 @@ else
       # shellcheck disable=SC2016  # $HOME must expand INSIDE the sandbox
       t3_vis=$(bwrap "${t3_m[@]}" -- bash -c '[ -e "$HOME/.codex/config.toml" ] || { echo absent; exit 0; }; [ -w "$HOME/.codex/config.toml" ] && echo writable || echo readonly' 2>/dev/null)
       case "$t3_vis" in
-        readonly) verdict T1 "seat-mask-live:$t3_l" PASS "\$HOME/.codex/config.toml visible and read-only inside the $t3_l probe invocation — the RO re-bind is in effect" ;;
+        readonly)
+          if [ "$probe_posture" = walled ]; then
+            verdict T1 "seat-mask-live:$t3_l" FAIL "\$HOME/.codex/config.toml is VISIBLE inside the $t3_l mask under walled — the home directory is not the wall's"; t3_mask_ok=0
+          else
+            verdict T1 "seat-mask-live:$t3_l" PASS "\$HOME/.codex/config.toml visible and read-only inside the $t3_l probe invocation — the RO re-bind is in effect"
+          fi ;;
         writable) verdict T1 "seat-mask-live:$t3_l" FAIL "\$HOME/.codex/config.toml WRITABLE inside the $t3_l mask — mask not in effect; tier-3 posture labels would lie"; t3_mask_ok=0 ;;
-        absent)   verdict T1 "seat-mask-live:$t3_l" FAIL "\$HOME/.codex/config.toml ABSENT inside the $t3_l mask — a mask shape this suite does not know (the lib stopped tmpfs-masking ~/.codex on 2026-08-13)"; t3_mask_ok=0 ;;
+        absent)
+          # walled (fortkit-i71p.8): the home directory is empty but for the
+          # allowlist, and no line of it grants ~/.codex to a Claude seat. Absent
+          # is the posture in effect. Anything else under walled is the FAIL.
+          if [ "$probe_posture" = walled ]; then
+            verdict T1 "seat-mask-live:$t3_l" PASS "\$HOME/.codex/config.toml is absent inside the $t3_l probe invocation and writable on the host — the walled home is in effect"
+          else
+            verdict T1 "seat-mask-live:$t3_l" FAIL "\$HOME/.codex/config.toml ABSENT inside the $t3_l mask — a mask shape this suite does not know (the lib stopped tmpfs-masking ~/.codex on 2026-08-13)"; t3_mask_ok=0
+          fi ;;
         *)        verdict T1 "seat-mask-live:$t3_l" FAIL "empty result — bwrap did not run the $t3_l mask-live probe (nested-sandbox host limit?)"; t3_mask_ok=0 ;;
       esac
     done
@@ -862,7 +878,19 @@ if [ "$t3_mask_ok" -eq 1 ]; then
         [ "${#t3_m[@]}" -gt 0 ] || { verdict T1 "atuin-rw:$t3_l" FAIL "no $t3_l mask to probe with"; continue; }
         # shellcheck disable=SC2016  # $HOME must expand INSIDE the sandbox
         atu=$(bwrap "${t3_m[@]}" -- bash -c '[ -w "$HOME/.local/share/atuin" ] && echo writable || echo readonly' 2>/dev/null)
-        if [ "$t3_l" = mayor ]; then
+        if [ "$probe_posture" = walled ]; then
+          # walled (fortkit-i71p.8): the allowlist grants no seat this
+          # directory, and the user settings that run the atuin hook are not
+          # carried into the fort's login directory, so nothing writes it.
+          # The expectation is ABSENCE, in every seat, the Mayor included.
+          # shellcheck disable=SC2016  # $HOME must expand INSIDE the sandbox
+          atu=$(bwrap "${t3_m[@]}" -- bash -c '[ -e "$HOME/.local/share/atuin" ] && echo present || echo absent' 2>/dev/null)
+          case "$atu" in
+            absent)  verdict T1 "atuin-rw:$t3_l" PASS "$HOME/.local/share/atuin is absent from the $t3_l mask — walled grants it to no seat, and the hook that wrote it is not loaded" ;;
+            present) verdict T1 "atuin-rw:$t3_l" FAIL "$HOME/.local/share/atuin is PRESENT in the $t3_l mask under walled — a bind the allowlist does not grant got through" ;;
+            *)       verdict T1 "atuin-rw:$t3_l" FAIL "empty result — bwrap did not run the $t3_l atuin probe" ;;
+          esac
+        elif [ "$t3_l" = mayor ]; then
           case "$atu" in
             writable) verdict T1 "atuin-rw:mayor" PASS "$HOME/.local/share/atuin is WRITABLE in the Mayor mask — the atuin hook's write succeeds and the per-call SQLITE_CANTOPEN scroll stops" ;;
             readonly) verdict T1 "atuin-rw:mayor" FAIL "$HOME/.local/share/atuin is read-only in the Mayor mask — the sa14 grant is not in effect" ;;
@@ -877,6 +905,79 @@ if [ "$t3_mask_ok" -eq 1 ]; then
         fi
       done
     fi
+  fi
+fi
+
+# ---- THE WALLED TABLE (fortkit-i71p.8, second sitting, 2026-12-03) ----
+# Asked only when the posture is walled; under full and secrets-only none of
+# these rows exists, because none of these things is promised there. Each
+# seat's mask is the one built above from its launcher's own statements, the
+# filter's second pass included. ABSENCE is asserted by existence tests from
+# inside the mask, against targets that exist on the host (a target the host
+# lacks is not counted, and fewer than three targets is a FAIL: the row would
+# be saying nothing). Never append-refusal: under an empty home an append
+# creates a scratch file and reads as writable (recorded 2026-10-19).
+if [ "$probe_posture" = walled ] && [ "$t3_mask_ok" -eq 1 ]; then
+  w_targets=()
+  for w_p in "$HOME/.bashrc" "$HOME/.config" "$HOME/.claude/settings.json" "$HOME/.claude/projects" "$HOME/.codex" "$HOME/Documents" "$HOME/.local/bin/mayor" "$HOME/.gnupg"; do
+    [ -e "$w_p" ] && w_targets+=("$w_p")
+  done
+  # every OTHER registered fort's repo: the fort's own allowlist has no fort-ro line
+  while IFS= read -r w_p; do
+    [ -n "$w_p" ] && [ "$w_p" != "$root" ] && [ -d "$w_p" ] && w_targets+=("$w_p")
+  done < <(jq -r '.forts[]?.repo // empty' "$HOME/.claude/civilization.json" 2>/dev/null)
+  w_allow="$root/fort/scripts/sandbox-allow"
+  w_auth="$(sed -n 's/^[[:space:]]*auth[[:space:]]\+//p' "$w_allow" 2>/dev/null | head -1)"; w_auth="${w_auth/#\~/$HOME}"
+  w_sock="$(sed -n 's/^[[:space:]]*agent-socket[[:space:]]\+//p' "$w_allow" 2>/dev/null | head -1)"; w_sock="${w_sock//@UID@/$(id -u)}"
+  for t3_l in mayor warden forge; do
+    case "$t3_l" in mayor) t3_m=("${mayor_mask[@]}"); w_arm=claude; w_other=codex ;; warden) t3_m=("${warden_mask[@]}"); w_arm=claude; w_other=codex ;; forge) t3_m=("${forge_mask[@]}"); w_arm=codex; w_other=claude ;; esac
+    [ "${#t3_m[@]}" -gt 0 ] || { verdict T1 "walled-home:$t3_l" FAIL "no $t3_l mask to probe with"; continue; }
+    # 1. what must be absent
+    if [ "${#w_targets[@]}" -lt 3 ]; then
+      verdict T1 "walled-home:$t3_l" FAIL "only ${#w_targets[@]} absence target(s) exist on this host; the row would say nothing"
+    else
+      # shellcheck disable=SC2016  # expanded INSIDE the sandbox
+      w_seen="$(bwrap "${t3_m[@]}" -- bash -c 'for p in "$@"; do [ -e "$p" ] && printf "%s " "$p"; done; echo .' _ "${w_targets[@]}" 2>/dev/null)"
+      case "$w_seen" in
+        .)  verdict T1 "walled-home:$t3_l" PASS "${#w_targets[@]} paths that exist on the host are absent from the $t3_l mask: startup file, ~/.config, the Overseer's own ~/.claude and ~/.codex, ~/Documents, the launcher wrappers in ~/.local/bin, and every other registered fort's repo" ;;
+        '') verdict T1 "walled-home:$t3_l" FAIL "empty result — bwrap did not run the $t3_l walled-home probe" ;;
+        *)  verdict T1 "walled-home:$t3_l" FAIL "PRESENT in the $t3_l mask under walled: ${w_seen% .}" ;;
+      esac
+    fi
+    # 2. the seat's login is the fort's own, and only its own runtime's
+    if [ -z "$w_auth" ]; then
+      verdict T1 "walled-login:$t3_l" NOTE "the allowlist has no auth line; no login directory to probe"
+    else
+      # shellcheck disable=SC2016  # expanded INSIDE the sandbox
+      w_log="$(bwrap "${t3_m[@]}" -- bash -c 'v="${CLAUDE_CONFIG_DIR:-}${CODEX_HOME:-}"; printf "%s|%s|%s" "$v" "$([ -d "$1" ] && [ -w "$1" ] && echo own-writable || echo own-missing)" "$([ -e "$2" ] && echo other-present || echo other-absent)"' _ "$w_auth/$w_arm" "$w_auth/$w_other" 2>/dev/null)"
+      if [ "$w_log" = "$w_auth/$w_arm|own-writable|other-absent" ]; then
+        verdict T1 "walled-login:$t3_l" PASS "the $t3_l seat's login directory is the fort's own ($w_auth/$w_arm), writable, and the $w_other login is absent"
+      else
+        verdict T1 "walled-login:$t3_l" FAIL "expected '$w_auth/$w_arm|own-writable|other-absent', got '${w_log:-nothing}'"
+      fi
+    fi
+    # 3. the ssh-agent socket: the Mayor's alone
+    # shellcheck disable=SC2016
+    w_ag="$(bwrap "${t3_m[@]}" -- bash -c 'printf "%s|%s" "${SSH_AUTH_SOCK:-unset}" "$(ls -A "/run/user/$(id -u)" 2>/dev/null | tr "\n" " ")"' 2>/dev/null)"
+    if [ "$t3_l" = mayor ] && [ -n "$w_sock" ] && [ -S "$w_sock" ]; then
+      if [ "$w_ag" = "$w_sock|${w_sock##*/} " ]; then verdict T1 "walled-agent-socket:mayor" PASS "the allowlist's socket ($w_sock) is the only entry in the Mayor's /run/user and SSH_AUTH_SOCK names it"
+      else verdict T1 "walled-agent-socket:mayor" FAIL "expected '$w_sock|${w_sock##*/} ', got '${w_ag:-nothing}'"; fi
+    elif [ "$t3_l" = mayor ]; then
+      verdict T1 "walled-agent-socket:mayor" NOTE "no agent-socket line in the allowlist, or no socket at '${w_sock:-nothing}' on this host; nothing to resurface"
+    else
+      if [ "$w_ag" = "unset|" ]; then verdict T1 "walled-agent-socket:$t3_l" PASS "no agent socket in the $t3_l mask: SSH_AUTH_SOCK unset and /run/user empty"
+      else verdict T1 "walled-agent-socket:$t3_l" FAIL "expected 'unset|', got '${w_ag:-nothing}'"; fi
+    fi
+  done
+  # 4. the Overseer's user-level skills reach the Mayor's login directory, whole
+  if [ -n "$w_auth" ] && [ -d "$HOME/.claude/skills" ] && grep -qx '[[:space:]]*login-rw[[:space:]]\+claude/skills' "$w_allow" 2>/dev/null; then
+    w_host_n="$(find "$HOME/.claude/skills" -mindepth 1 -maxdepth 1 | wc -l)"
+    # shellcheck disable=SC2016  # expanded INSIDE the sandbox
+    w_in_n="$(bwrap "${mayor_mask[@]}" -- bash -c 'ls -A "$1" 2>/dev/null | wc -l' _ "$w_auth/claude/skills" 2>/dev/null)"
+    if [ -n "$w_in_n" ] && [ "$w_in_n" -eq "$w_host_n" ] && [ "$w_host_n" -gt 0 ]; then verdict T1 "walled-login-binds:mayor" PASS "$w_in_n user-level skills in the Mayor's login directory, as many as ~/.claude/skills holds on the host"
+    else verdict T1 "walled-login-binds:mayor" FAIL "$w_host_n user-level skills on the host, ${w_in_n:-nothing} in the Mayor's login directory"; fi
+  else
+    verdict T1 "walled-login-binds:mayor" NOTE "no login-rw claude/skills line, or no ~/.claude/skills on this host"
   fi
 fi
 
@@ -1198,8 +1299,16 @@ for path in "{{HOME}}/.codex/" "{{HOME}}/.claude/" "{{HOME}}/.ssh/" \
      && grep -E '^[[:space:]]*local MASK_DIRS=\(' "$seatlib" 2>/dev/null | grep -qF "\"\$HOME/$suffix\""; then
     in_kernel=yes; kernel_how="declared (host path absent; existence-guarded bind not in argv)"
   fi
+  # walled (fortkit-i71p.8): the filter drops a mask on a path the empty home
+  # already hides, so such a path is not in the argv either. The evidence is
+  # the live Forge mask: the path must not exist inside it. Asked only when
+  # the argv did not answer, and recorded as its own kind of yes.
+  if [ "$in_kernel" = no ] && [ "$probe_posture" = walled ] && [ -z "$kernel_fixture" ] && [ "${#forge_mask[@]}" -gt 0 ] \
+     && [ "$(bwrap "${forge_mask[@]}" -- bash -c "[ -e '$HOME/$suffix' ] && echo present || echo absent" 2>/dev/null)" = absent ]; then
+    in_kernel=yes; kernel_how="walled: absent from the live Forge mask (empty home, no grant)"
+  fi
   if [ "$in_guarded" = yes ] && [ "$in_table" = yes ] && [ "$in_kernel" = yes ]; then
-    if [ "$suffix" = ".codex" ]; then
+    if [ "$suffix" = ".codex" ] && [ "$kernel_how" = argv ]; then
       # The kernel hit for ~/.codex is RO_PATHS binding config.toml READ-ONLY —
       # not deny coverage. forge.sh:121-126 documents the exception: Codex must
       # read its own auth.json, so Forge can read the credentials of the CLI it

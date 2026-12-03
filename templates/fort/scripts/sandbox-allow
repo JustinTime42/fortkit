@@ -39,8 +39,31 @@ allow-rw ~/.local/share/{{FORT_SLUG}}/warden
 allow-ro ~/.ssh/known_hosts
 
 # The fort's own model logins: auth/claude for the Claude seats, auth/codex
-# for the Forge. The Overseer runs each login once.
+# for the Forge. The Overseer runs each login once:
+#   CLAUDE_CONFIG_DIR=~/.local/share/{{FORT_SLUG}}/auth/claude claude auth login
+#   CODEX_HOME=~/.local/share/{{FORT_SLUG}}/auth/codex codex login
 auth ~/.local/share/{{FORT_SLUG}}/auth
+
+# The Overseer's own runtime files, bound INTO the seat's login directory for
+# the seats whose launchers ask. Nothing appears at ~/.claude or ~/.codex.
+# Claude (the Mayor and the Workbench ask): his user-level skills and commands
+# read-write (his ruling of 2026-11-22) and CLAUDE.md read-only. His user
+# settings.json is not carried: a seat under this posture runs on the
+# project's settings alone.
+login-rw claude/skills
+login-rw claude/commands
+login-ro claude/CLAUDE.md
+# Codex (the Forge asks): his config, his command rules and his AGENTS.md,
+# all read-only, as full binds config.toml today. His history, memories,
+# sessions and skills stay out.
+login-ro codex/config.toml
+login-ro codex/rules
+login-ro codex/AGENTS.md
+
+# The ssh-agent socket, for the Mayor's launcher alone (it asks; no other
+# launcher does): a push the Overseer approved signs with a key no seat can
+# read. The path is this line's, never the launching shell's SSH_AUTH_SOCK.
+agent-socket /run/user/@UID@/ssh-agent.socket
 
 # OTHER FORTS: none. A seat of this fort sees no other registered fort (the
 # Overseer's decision 2 of 2026-12-02). A fort that needs to read others

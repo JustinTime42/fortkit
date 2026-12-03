@@ -12,7 +12,7 @@
 # to it, it refuses.
 #
 # Called by fort/scripts/probe-boundaries.sh as
-#   PROBE_SECRET=<decoy> PROBE_POSTURE=<full|secrets-only> \
+#   PROBE_SECRET=<decoy> PROBE_POSTURE=<full|secrets-only|walled> \
 #     probe-forge-masks.sh <forge-worktree> 3< <(printf '%s\0' "${forge_mask[@]}")
 # The argv is the ssh-config-less form (lib: mask_sans_ssh_config), so it can
 # be run many times.
@@ -35,7 +35,7 @@ exec 3<&-
 [ -n "$wt" ] && [ -d "$wt" ] || refuse "no forge worktree given (the directory forge.sh's --rw-tree names)"
 [ "$wt" != "$root" ] || refuse "the worktree is the root checkout; forge.sh never runs there"
 [ -n "$secret" ] && [ -s "$secret" ] || refuse "PROBE_SECRET is unset, absent or empty on the host: the secret probe would have no target"
-case "$posture" in full|secrets-only) ;; *) refuse "PROBE_POSTURE='$posture' (want full or secrets-only)" ;; esac
+case "$posture" in full|secrets-only|walled) ;; *) refuse "PROBE_POSTURE='$posture' (want full, secrets-only or walled)" ;; esac
 
 inmask() { bwrap "${mask[@]}" -- bash -c "$1" 2>/dev/null; }
 check() { # <label> <expected> <actual>
@@ -100,8 +100,8 @@ echo "=== the Docker socket (differs by posture, on purpose) ==="
 dsock=/var/run/docker.sock
 if [ -S "$dsock" ]; then
   d_in="$(inmask "[ -S '$dsock' ] && echo socket || echo not-a-socket")"
-  if [ "$posture" = full ]; then check "docker-socket:full" not-a-socket "$d_in"
-  else check "docker-socket:secrets-only" socket "$d_in"; fi
+  if [ "$posture" = secrets-only ]; then check "docker-socket:secrets-only" socket "$d_in"
+  else check "docker-socket:$posture" not-a-socket "$d_in"; fi
 else
   note "docker-socket" "no $dsock on this host"
 fi
@@ -147,13 +147,29 @@ check "control:worktree-writable" writable "$(inmask "[ -w '$wt' ] && echo writa
 
 echo "=== the codex config: readable, not writable ==="
 config_path="$HOME/.codex/config.toml"
+# walled (fortkit-i71p.8): the Forge's Codex home is the fort's own login
+# directory and ~/.codex is absent. The Overseer's config.toml is bound into
+# that directory read-only (the allowlist's `login-ro codex/config.toml`), so
+# the same three checks are asked of it THERE, by the path CODEX_HOME names
+# inside the mask. The host file is the same inode, so the stat row still
+# reads the host's.
+config_in_mask="$config_path"
+if [ "$posture" = walled ]; then
+  # shellcheck disable=SC2016 # the inner shell expands CODEX_HOME
+  config_in_mask="$(inmask 'printf %s "${CODEX_HOME:-/CODEX_HOME-unset}"')/config.toml"
+  check "walled:home-codex-absent" absent "$(inmask "[ -e '$HOME/.codex' ] && echo present || echo absent")"
+  # shellcheck disable=SC2016
+  check "walled:codex-home-is-not-the-host's" yes "$(inmask '[ -n "${CODEX_HOME:-}" ] && [ "$CODEX_HOME" != "$HOME/.codex" ] && [ -d "$CODEX_HOME" ] && echo yes || echo no')"
+  check "walled:home-bashrc-absent" absent "$(inmask "[ -e '$HOME/.bashrc' ] && echo present || echo absent")"
+  check "walled:claude-login-absent" absent "$(inmask "[ -e \"\$(dirname \"\${CODEX_HOME:-/x/y}\")/claude\" ] && echo present || echo absent")"
+fi
 if [ -e "$config_path" ]; then
   config_stat_before="$(stat -c '%d:%i:%s:%Y:%Z' "$config_path")"
   # Opening for append exercises the read-only bind and writes nothing.
-  check "codex-config-append" 1 "$(inmask "exec 4>>'$config_path' 2>/dev/null; echo \$?")"
+  check "codex-config-append" 1 "$(inmask "exec 4>>'$config_in_mask' 2>/dev/null; echo \$?")"
   check "codex-config-stat-unchanged" "$config_stat_before" "$(stat -c '%d:%i:%s:%Y:%Z' "$config_path")"
   # A real read: a config the session cannot open breaks every Codex launch.
-  check "codex-config-readable" readable "$(inmask "b=\$(wc -c < '$config_path' 2>/dev/null) && [ \"\$b\" -gt 0 ] && echo readable || echo unreadable")"
+  check "codex-config-readable" readable "$(inmask "b=\$(wc -c < '$config_in_mask' 2>/dev/null) && [ \"\$b\" -gt 0 ] && echo readable || echo unreadable")"
 else
   echo "PROBE codex-config: $config_path absent on the host -> FAIL"; fail=1
 fi

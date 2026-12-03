@@ -73,6 +73,11 @@ wb_mask() {
   # worktrees; forge.sh disables it the same way.
   mask+=(--setenv NODE_DISABLE_COMPILE_CACHE 1)
   seat_build_env
+  # walled posture only: the Overseer's user-level skills, commands and
+  # CLAUDE.md bound into this seat's login directory, where the allowlist
+  # permits (lib/seat-sandbox.sh, wall_user_login). No agent socket: this
+  # seat never pushes.
+  wall_user_login "$repo" || return $?
   # walled posture: the filter's second pass, after everything this launcher
   # appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
   # secrets-only; under walled a mask that skipped it cannot start bwrap.

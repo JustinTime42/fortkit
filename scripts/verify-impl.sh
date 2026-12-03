@@ -1061,6 +1061,14 @@ run_step forge-gate1-mask-harness mask_harness_step forge-gate1-mask-harness "$r
 # user manager (a host that cannot would fail that row).
 if [ -f "$repo_root/scripts/mask-harness.sh" ]; then
   run_step mask-harness mask_harness_step mask-harness "$repo_root/fort/scripts/lib/seat-sandbox.sh"
+  # The posture arm (fortkit-i71p.8, second sitting, 2026-12-03): the same
+  # assertion set with the fixture fort under the walled posture, and the W
+  # rows in place of A8a to A8f (absence of what the wall removes). A lib with
+  # no wall_filter has no such arm.
+  if grep -q '^wall_filter() {' "$repo_root/fort/scripts/lib/seat-sandbox.sh" 2>/dev/null; then
+    mask_harness_walled_step() { MASK_HARNESS_POSTURE=walled mask_harness_step mask-harness "$1"; }
+    run_step mask-harness-walled mask_harness_walled_step "$repo_root/fort/scripts/lib/seat-sandbox.sh"
+  fi
 fi
 # herald-launcher-harness (fortkit-awlc, audit 2026-11-24 items 5.1 and 5.2): the
 # Herald launcher's report gate and smoke gate, driven with a stub session in a
