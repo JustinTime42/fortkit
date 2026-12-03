@@ -176,7 +176,7 @@ def write_atlas():
         manifest[name] = {"x": x, "y": y, "w": w, "h": h}
     atlas.save(HERE / "atlas.png")
     atlas.resize((atlas.width * 4, atlas.height * 4), Image.NEAREST).save(HERE / "atlas-4x.png")
-    (HERE / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    (HERE / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return len(names)
 
 
