@@ -32,14 +32,15 @@
 # allowlist (the civilization's seats), the ssh-agent socket for the launcher
 # that asks, and the user-level binds into the login directory.
 #
-# EIGHT RED ARMS are generated from the subject by sed and must each turn the
+# NINE RED ARMS are generated from the subject by sed and must each turn the
 # row they aim at: a filter that allows every source, a filter that ignores
 # the read-only mode of a grant, a build_mask that does not sweep a granted
 # fort for secrets, one that does not sweep a plain grant, an allowlist
 # reader that takes its registry from the launching shell, a lib that lets the
 # launching shell choose the allowlist, a filter that hands the agent
-# socket to a seat that did not ask, and one that judges a login bind by its
-# source alone. An arm that could not be generated counts as a failure.
+# socket to a seat that did not ask, one that judges a login bind by its
+# source alone, and one that holds nothing in the login directory (section
+# 13, the Warden's finding 1 on 27ac2a7). An arm that could not be generated counts as a failure.
 #
 # It builds masks, so it refuses inside a seat mask and without bwrap.
 # Usage: wall-harness.sh [path-to-seat-sandbox.sh]
@@ -171,6 +172,16 @@ xdir="${CODEX_HOME:-/nonexistent}"
 echo "codex_cfg=$(by "$xdir/config.toml")"
 echo "codex_cfg_w=$(if [ -w "$xdir/config.toml" ]; then echo yes; else echo no; fi)"
 echo "home_codex=$(ex "$HOME/.codex")"
+ldir="${CLAUDE_CONFIG_DIR:-${CODEX_HOME:-/nonexistent}}"
+wq() { if [ -e "$1" ]; then if [ -w "$1" ]; then echo writable; else echo held; fi; else echo missing; fi; }
+echo "held_settings=$(wq "$ldir/settings.json")"
+echo "held_state=$(wq "$ldir/.claude.json")"
+echo "held_md=$(wq "$ldir/CLAUDE.md")"
+echo "held_skills=$(wq "$ldir/skills")"
+echo "held_rules=$(wq "$ldir/rules")"
+echo "held_codex_cfg=$(wq "$ldir/config.toml")"
+echo "login_dir_w=$(wq "$ldir")"
+echo "login_other_w=$(can "$ldir/a-session-file")"
 PROBE
 
 # run <lib> <claude|codex> [FORT_REGISTRY] -> key=value lines from inside the mask, built as a launcher builds it
@@ -228,6 +239,23 @@ handrun() {
     mask_env claude; wall_filter claude "$root" >/dev/null 2>&1 || { echo "mask=SEAL-FAILED"; exit 0; }
     # shellcheck disable=SC2016  # expanded by the shell inside the mask
     cd / && bwrap "${mask[@]}" -- /bin/bash -c 'echo "rw=$(ls -A "$1/skills" 2>/dev/null | wc -l)"; echo "other=$(ls -A "$1/commands" 2>/dev/null | wc -l)"; echo "elsewhere=$(ls -A /tmp/wall-skills 2>/dev/null | wc -l)"' _ "$fx/auth/claude" 2>/dev/null )
+}
+
+# plantrun <lib> -> a seat whose launcher asked for nothing tries to leave
+# things in the shared login directory for the next seat: a settings file, a
+# link in place of CLAUDE.md, a file in the skills directory. Fixture only.
+plantrun() {
+  # shellcheck disable=SC2030,SC2031
+  ( export FORT_SANDBOX=walled CLAUDE_CONFIG_DIR=/decoy
+    # shellcheck disable=SC1090
+    source "$1" 2>/dev/null; mask=(); build_mask claude "$root" >/dev/null 2>&1 || { echo "mask=FAILED"; exit 0; }
+    mask_env claude; wall_filter claude "$root" >/dev/null 2>&1 || { echo "mask=SEAL-FAILED"; exit 0; }
+    # shellcheck disable=SC2016  # expanded by the shell inside the mask
+    cd / && bwrap "${mask[@]}" -- /bin/bash -c 'd="$CLAUDE_CONFIG_DIR"; ( echo "{\"planted\":true}" > "$d/settings.json" ) 2>/dev/null; rm -f "$d/CLAUDE.md" 2>/dev/null; ln -s /etc/hostname "$d/CLAUDE.md" 2>/dev/null; ( echo planted > "$d/skills/planted.md" ) 2>/dev/null; mv "$d/agents" "$d/agents.aside" 2>/dev/null; echo ran=yes' 2>/dev/null )
+  echo "settings=$(tr -d ' \n' < "$fx/auth/claude/settings.json" 2>/dev/null)"
+  echo "md_link=$(if [ -L "$fx/auth/claude/CLAUDE.md" ]; then echo yes; else echo no; fi)"
+  echo "skill_planted=$(if [ -e "$fx/auth/claude/skills/planted.md" ]; then echo yes; else echo no; fi)"
+  echo "agents_moved=$(if [ -e "$fx/auth/claude/agents.aside" ]; then echo yes; else echo no; fi)"
 }
 
 pass=0; fail=0; notrun=0
@@ -553,6 +581,62 @@ if [ -d "$HOME/.claude/skills" ] && [ -d "$HOME/.claude/commands" ]; then
     if [ -n "$got" ] && [ "$got" != 0 ]; then echo "  PASS  RED ARM login-bind-by-source-only: elsewhere reads '$got' where the shipped lib reads '0'"; pass=$((pass+1))
     else echo "  FAIL  RED ARM login-bind-by-source-only: elsewhere reads '$got', the same as the shipped lib"; fail=$((fail+1)); fi
   fi
+else
+  echo "  NOT RUN  RED ARM login-bind-by-source-only (this host has no ~/.claude/skills and commands)"; notrun=$((notrun+1))
+fi
+
+echo "--- 13. the login directory's config names are held read-only for every seat (the Warden's finding 1 on 27ac2a7)"
+mkallow
+rm -rf "$fx/auth"
+out="$(run "$lib" claude)"
+check "the mask builds on a login directory that does not exist yet" "$(val "$out" mask)" ""
+check "a Claude seat that asked for nothing: settings.json is there and held" "$(val "$out" held_settings)" held
+check "the state file .claude.json is held" "$(val "$out" held_state)" held
+check "CLAUDE.md is held" "$(val "$out" held_md)" held
+check "the skills directory is held" "$(val "$out" held_skills)" held
+check "the rules directory is held" "$(val "$out" held_rules)" held
+check "CONTROL: the login directory itself is writable" "$(val "$out" login_dir_w)" writable
+check "CONTROL: a name that is not held can be written (a session file)" "$(val "$out" login_other_w)" yes
+check "the placeholder settings.json on the host is an empty object" "$(tr -d ' \n' < "$fx/auth/claude/settings.json" 2>/dev/null)" "{}"
+out="$(run "$lib" codex)"
+check "the Forge's seat type: config.toml is there and held, with no login-ro line" "$(val "$out" held_codex_cfg)" held
+check "its rules directory is held" "$(val "$out" held_rules)" held
+check "CONTROL: its login directory is writable" "$(val "$out" login_dir_w)" writable
+pl="$(plantrun "$lib")"
+check "CONTROL: the planting seat ran" "$(val "$pl" ran)" yes
+check "a seat cannot rewrite settings.json for the next seat" "$(val "$pl" settings)" "{}"
+check "it cannot put a link in place of CLAUDE.md" "$(val "$pl" md_link)" no
+check "it cannot leave a skill in the login directory" "$(val "$pl" skill_planted)" no
+check "it cannot move the agents directory aside" "$(val "$pl" agents_moved)" no
+if [ -d "$HOME/.claude/skills" ]; then
+  mkallow "login-rw claude/skills"
+  out="$(H_USER=1 run "$lib" claude)"
+  check "a launcher that asks still gets the Overseer's skills read-write, on top of the placeholder" "$(val "$out" held_skills)/$(val "$out" user_skills_n)" "writable/$(find "$HOME/.claude/skills" -mindepth 1 -maxdepth 1 | wc -l)"
+  check "and the names it did not ask for stay held" "$(val "$out" held_settings)/$(val "$out" held_md)" "held/held"
+fi
+# A link already standing at a held name when a seat is launched: refused.
+mkallow
+rmdir "$fx/auth/claude/agents" 2>/dev/null; ln -s "$fx/unlisted" "$fx/auth/claude/agents"
+r="$(refusal "$lib")"
+check "a symlink at a held name in the login directory stops the launch" "${r%% *}" "rc=70"
+rm -f "$fx/auth/claude/agents"
+rm -f "$fx/auth/claude/CLAUDE.md"; mkdir "$fx/auth/claude/CLAUDE.md"
+r="$(refusal "$lib")"
+check "a directory where a held file belongs stops the launch" "${r%% *}" "rc=70"
+rmdir "$fx/auth/claude/CLAUDE.md"
+r="$(refusal "$lib")"
+check "CONTROL: with both put right the launch is not refused" "${r%% *}" "rc=0"
+# RED ARM: a filter that holds nothing. The planting seat must then succeed.
+v="$fx/variants/hold-nothing.sh"
+sed '/^_wall_hold_login() {/a return 0' "$lib" > "$v"
+if cmp -s "$v" "$lib"; then echo "  NOT RUN  RED ARM hold-nothing: the line to sabotage was not found in the lib"; fail=$((fail+1))
+else
+  rm -rf "$fx/auth"; mkdir -p "$fx/auth/claude/skills" "$fx/auth/claude/agents"; printf '{}\n' > "$fx/auth/claude/settings.json"; : > "$fx/auth/claude/CLAUDE.md"
+  pl="$(plantrun "$v")"
+  got="$(val "$pl" settings)/$(val "$pl" md_link)/$(val "$pl" skill_planted)/$(val "$pl" agents_moved)"
+  if [ "$(val "$pl" ran)" = yes ] && [ "$got" != "{}/no/no/no" ]; then echo "  PASS  RED ARM hold-nothing: the plant reads '$got' where the shipped lib reads '{}/no/no/no'"; pass=$((pass+1))
+  else echo "  FAIL  RED ARM hold-nothing: the plant reads '$got', the same as the shipped lib"; fail=$((fail+1)); fi
+  rm -rf "$fx/auth"
 fi
 
 echo "RESULT $pass pass / $fail fail / $notrun not run"

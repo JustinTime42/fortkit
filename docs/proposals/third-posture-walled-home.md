@@ -276,3 +276,44 @@ whether Claude Code reads skills, commands and `CLAUDE.md` from
 `CLAUDE_CONFIG_DIR`, and whether Codex reads `config.toml`, `rules` and
 `AGENTS.md` from `CODEX_HOME`, as each reads them from its default directory.
 The harness shows the files are there. Only a session shows they are used.
+
+### After the Warden's review of the second sitting (2026-12-03)
+
+Ilva Trueglass reviewed `27ac2a7`: ESCALATE, no blocking finding, and one
+finding that had to close before any fort runs walled. Folded in the commit
+that follows it:
+
+- **The login directory's config names are held read-only for every seat
+  (her finding 1).** The login directory is one directory shared by every seat
+  of a runtime and bound read-write. She measured a seat that asked for
+  nothing writing `settings.json` and `CLAUDE.md` in it, and a Mayor-shaped
+  seat reading them afterwards. `full` prevents that by binding `~/.claude`'s
+  config read-only. Under walled the filter now binds, read-only and for
+  every seat, each name of `_wall_held_names` inside the login directory:
+  for Claude `settings.json`, `settings.local.json`, `CLAUDE.md`,
+  `.claude.json`, `helpers`, `plugins`, `skills`, `commands`, `agents`,
+  `rules`; for Codex `config.toml`, `AGENTS.md`, `rules`. An absent name gets
+  an empty placeholder on the host, made without following a link. A launcher's
+  login bind lands on top. A symlink at a held name stops the launch.
+- `wall_user_login` creates nothing any more, and `_wall_login_bind` requires
+  the destination to resolve to itself (her finding 1b: a planted symlink
+  steered a host-side create).
+- The red arm that was skipped without a line when `~/.claude/skills` is
+  absent now counts as not run (finding 2).
+
+Recorded, not changed:
+
+- `.claude.json` is now read-only to seats, as it is under `full` (the home
+  directory is read-only there). A first interactive launch in a new login
+  directory wants to write it (the trust and onboarding answers). The third
+  sitting measures that; if it cannot be made to work, the Overseer answers
+  those prompts once on the host with the same `CLAUDE_CONFIG_DIR`.
+- Codex's `AGENTS.override.md` is not held: holding a name means an empty file
+  there, and nobody has measured whether an empty override shadows `AGENTS.md`.
+  The Forge is the only Codex seat, so what is left is a Forge writing for its
+  own next session, which `full` leaves open too (`fortkit-elh9`).
+- The agent socket gives the Mayor signing with every key the agent holds,
+  not only the push key, as `secrets-only` does today (finding 3).
+- `probe-boundaries.sh` builds the Mayor's, the Warden's and the Forge's
+  walled masks. The Herald's and the Chronicler's are measured only by hand
+  (finding 4).

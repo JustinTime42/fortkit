@@ -48,8 +48,10 @@ auth ~/.local/share/{{FORT_SLUG}}/auth
 # the seats whose launchers ask. Nothing appears at ~/.claude or ~/.codex.
 # Claude (the Mayor and the Workbench ask): his user-level skills and commands
 # read-write (his ruling of 2026-11-22) and CLAUDE.md read-only. His user
-# settings.json is not carried: a seat under this posture runs on the
-# project's settings alone.
+# settings.json is not carried, and the login directory's own settings.json
+# is an empty object that no seat can write (the lib holds the login
+# directory's config names read-only for every seat), so a seat under this
+# posture runs on the project's settings alone.
 login-rw claude/skills
 login-rw claude/commands
 login-ro claude/CLAUDE.md

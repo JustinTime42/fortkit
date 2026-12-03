@@ -1085,6 +1085,18 @@ FORT_SSH_CONFIG
 #                        ~/.codex, a seat gets only its own runtime's names,
 #                        and a seat whose launcher does not ask gets none.
 #
+# THE LOGIN DIRECTORY'S CONFIG NAMES ARE HELD READ-ONLY, FOR EVERY SEAT (the
+# Warden's finding 1 on 27ac2a7). The login directory is one directory shared
+# by every seat of a runtime and bound read-write, because the runtime rotates
+# its credential and writes its sessions there. So without this a seat could
+# write settings.json or CLAUDE.md in it for the NEXT seat's launch: the class
+# full closes by binding ~/.claude's config read-only. Under walled the filter
+# binds each name of _wall_held_names read-only inside the login directory,
+# whether or not a launcher asks, making an empty placeholder on the host
+# where the name is absent. A login-rw or login-ro bind from a launcher that
+# asked lands on top of the placeholder. A symlink at any of those names
+# stops the launch: only a seat could have put it there.
+#
 # Mode is enforced: a read-write bind whose source is granted read-only is
 # dropped. A /dev/null or tmpfs mask on a path the empty home already hides is
 # dropped too, so the path is ABSENT in the seat and not an empty mountpoint.
@@ -1343,6 +1355,71 @@ _wall_src_ok() {  # $1 a bind source, $2 ro|rw (how it is being bound) -> 0 if i
   return 0
 }
 
+# The names held read-only in a login directory, as "f:<name>" (a file) or
+# "d:<name>" (a directory). For Claude: full's read-only list (settings,
+# CLAUDE.md, helpers, plugins), the state file full leaves read-only by
+# leaving the home directory read-only (.claude.json, which carries MCP server
+# definitions), and the instruction directories (skills, commands, agents,
+# rules). For Codex: its config, its command rules and AGENTS.md. NOT held, on
+# purpose: Claude's teams/, sessions/ and projects/ and Codex's skills/ and
+# plugins/, which each runtime writes at every start; and Codex's
+# AGENTS.override.md, because holding a name means making an empty file there
+# and nobody has measured whether an empty override shadows AGENTS.md. The
+# Forge is the only Codex seat, so what that leaves is a Forge writing for its
+# own next session, which full leaves open too (fortkit-elh9).
+_wall_held_names() {  # $1 claude|codex
+  case "$1" in
+    claude) printf '%s\n' f:settings.json f:settings.local.json f:CLAUDE.md f:.claude.json d:helpers d:plugins d:skills d:commands d:agents d:rules ;;
+    codex)  printf '%s\n' f:config.toml f:AGENTS.md d:rules ;;
+  esac
+}
+
+# _wall_hold_login <login dir> <claude|codex> -- appends to the caller's out[]
+# a read-only bind of every held name, and of every login-rw/login-ro name of
+# this runtime, inside the login directory. Makes the placeholder on the host
+# when the name is absent, WITHOUT following a link: a file is created with
+# noclobber (O_EXCL), a directory with plain mkdir. Returns 70 on a symlink or
+# on a name of the wrong kind.
+_wall_hold_login() {
+  local dir="$1" arm="$2" e kind n p src
+  local names=()
+  while IFS= read -r e; do [ -n "$e" ] && names+=("$e"); done < <(_wall_held_names "$arm")
+  for e in "${WALL_LOGIN_RW[@]}" "${WALL_LOGIN_RO[@]}"; do
+    case "$e" in "$arm"/*) ;; *) continue ;; esac
+    n="${e#*/}"; src="$HOME/.$arm/$n"
+    case " ${names[*]} " in *" f:$n "*|*" d:$n "*) continue ;; esac
+    if [ -d "$src" ]; then names+=("d:$n")
+    elif [ -f "$src" ]; then names+=("f:$n")
+    else case "$n" in *.*) names+=("f:$n") ;; *) names+=("d:$n") ;; esac
+    fi
+  done
+  for e in "${names[@]}"; do
+    kind="${e%%:*}"; n="${e#*:}"; p="$dir/$n"
+    if [ -L "$p" ]; then
+      echo "seat-sandbox: walled REFUSED: a symlink stands at $p. Only a seat could have put it in the login directory; look at it, remove it by hand, then launch again" >&2
+      return 70
+    fi
+    if [ "$kind" = f ]; then
+      if [ ! -e "$p" ]; then
+        case "$n" in
+          *.json) ( umask 077; set -C; printf '{}\n' > "$p" ) 2>/dev/null || true ;;
+          *)      ( umask 077; set -C; : > "$p" ) 2>/dev/null || true ;;
+        esac
+      fi
+      if [ ! -f "$p" ] || [ -L "$p" ]; then
+        echo "seat-sandbox: walled REFUSED: $p should be a plain file and is not" >&2; return 70
+      fi
+    else
+      if [ ! -e "$p" ]; then ( umask 077; mkdir "$p" ) 2>/dev/null || true; fi
+      if [ ! -d "$p" ] || [ -L "$p" ]; then
+        echo "seat-sandbox: walled REFUSED: $p should be a directory and is not" >&2; return 70
+      fi
+    fi
+    out+=(--ro-bind "$p" "$p")
+  done
+  return 0
+}
+
 # A LOGIN BIND is the one bind judged by BOTH ends: ~/.<runtime>/<name> bound
 # at <this seat's login directory>/<name>, where a login-rw or login-ro line
 # names <runtime>/<name> and <runtime> is this seat's own. The source must be
@@ -1356,6 +1433,8 @@ _wall_login_bind() {  # $1 source, $2 destination, $3 ro|rw
   case "$n" in */*) return 1 ;; esac
   [ "$d" = "$WALL_AUTH_ARM/$n" ] || return 1
   [ "$(readlink -f -- "$s" 2>/dev/null)" = "$s" ] || return 1
+  # The destination is in a directory seats can write; it must be itself too.
+  [ "$(readlink -f -- "$d" 2>/dev/null)" = "$d" ] || return 1
   for w in "${WALL_LOGIN_RW[@]}"; do [ "$w" = "$arm/$n" ] && return 0; done
   if [ "$3" = ro ]; then
     for w in "${WALL_LOGIN_RO[@]}"; do [ "$w" = "$arm/$n" ] && return 0; done
@@ -1487,7 +1566,10 @@ wall_filter() {
   # and bwrap applies environment options in order.
   if [ -n "$WALL_AUTH_ARM" ]; then
     ( umask 077; mkdir -p "$WALL_AUTH_ARM" ) || return 70
-    if [ "$already" -eq 0 ]; then out+=(--bind "$WALL_AUTH_ARM" "$WALL_AUTH_ARM"); fi
+    if [ "$already" -eq 0 ]; then
+      out+=(--bind "$WALL_AUTH_ARM" "$WALL_AUTH_ARM")
+      _wall_hold_login "$WALL_AUTH_ARM" "$seat" || return 70
+    fi
     out+=(--setenv "$auth_var" "$WALL_AUTH_ARM")
   fi
   mask=("${out[@]}")
@@ -1536,12 +1618,15 @@ wall_want_agent_socket() {
 # wall_user_login <root> -- a launcher calls this after build_mask and before
 # its second pass. For every login-rw and login-ro line of THIS seat's runtime
 # whose name exists under ~/.claude or ~/.codex, it appends a bind of that
-# name INTO the seat's login directory. The login directory's own bind stands
-# earlier in the mask, so these land on top of it. The mount point is made in
-# the login directory on the host first: bwrap would make it anyway. The
-# filter's second pass judges every one of these binds again
-# (_wall_login_bind). Does nothing outside walled, and nothing for a fort with
-# no auth line.
+# name INTO the seat's login directory. The login directory's own bind and the
+# read-only placeholder for the name stand earlier in the mask (build_mask's
+# pass of the filter put them there), so these land on top. It creates
+# nothing: the placeholder must already be there, be no symlink, and be of the
+# source's kind, or the launch stops (the Warden's finding 1b on 27ac2a7: a
+# seat can write in the login directory, and a create here would follow a
+# link it planted). The filter's second pass judges every one of these binds
+# again (_wall_login_bind). Does nothing outside walled, and nothing for a
+# fort with no auth line.
 # shellcheck disable=SC2034  # mask is consumed by the sourcing script
 wall_user_login() {
   local root="$1" e n src dst opt=--bind arm
@@ -1552,12 +1637,10 @@ wall_user_login() {
     if [ "$e" = -- ]; then opt=--ro-bind; continue; fi
     case "$e" in "$arm"/*) ;; *) continue ;; esac
     n="${e#*/}"; src="$HOME/.$arm/$n"; dst="$WALL_AUTH_ARM/$n"
-    if [ -d "$src" ]; then
-      ( umask 077; mkdir -p "$dst" ) || return 70
-    elif [ -f "$src" ]; then
-      [ -e "$dst" ] || ( umask 077; : > "$dst" ) || return 70
-    else
-      continue
+    if [ ! -e "$src" ]; then continue; fi
+    if [ -L "$dst" ] || { [ -d "$src" ] && [ ! -d "$dst" ]; } || { [ -f "$src" ] && [ ! -f "$dst" ]; }; then
+      echo "seat-sandbox: walled REFUSED: $dst is not the placeholder the filter made for $src (a symlink, missing, or the wrong kind)" >&2
+      return 70
     fi
     mask+=("$opt" "$src" "$dst")
   done
