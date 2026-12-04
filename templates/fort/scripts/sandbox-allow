@@ -25,6 +25,18 @@ ro ~/.gitignore_global
 # posture (fortkit-i71p.8, third sitting). Read-only, as `full` has it. bd's own
 # user config sits beside it, so its first-run notice is not printed at the
 # head of every session's first bd command.
+# WHY {{FORT_SLUG_UPPER}}'S OWN FORGE WORKED WITHOUT THIS LINE: bd's Codex SessionStart
+# hook ran at the start of its session, outside Codex's per-command sandbox,
+# and made ~/.dolt in the empty home before the first bd call (its log reads
+# "hook: SessionStart"; the founded fort's log has no such line). A Forge must
+# not depend on a hook having run.
+# IF A DOLT LOGIN IS EVER MADE ON THIS HOST (`dolt login`), its key files
+# would sit under ~/.dolt/creds and this line would show them to every walled
+# seat (the Warden's finding 5 on 60ae95a; `full` shows them too). Today the
+# directory holds config_global.json alone. Narrow the grant to that one file
+# before making such a login, and measure a Forge's bd call again.
+# ~/.config EXISTS in a walled seat because of the second line; the boundary
+# probe's walled-config row asserts it holds bd and nothing else.
 ro ~/.dolt
 ro ~/.config/bd
 

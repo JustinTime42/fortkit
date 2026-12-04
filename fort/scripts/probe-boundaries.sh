@@ -919,7 +919,10 @@ fi
 # creates a scratch file and reads as writable (recorded 2026-10-19).
 if [ "$probe_posture" = walled ] && [ "$t3_mask_ok" -eq 1 ]; then
   w_targets=()
-  for w_p in "$HOME/.bashrc" "$HOME/.config" "$HOME/.claude/settings.json" "$HOME/.claude/projects" "$HOME/.codex" "$HOME/Documents" "$HOME/.local/bin/mayor" "$HOME/.gnupg"; do
+  # ~/.config is NOT in this list since 2026-12-04: the allowlist grants
+  # ~/.config/bd, so the directory exists in every walled mask. What it may
+  # hold is asserted exactly, in row 1b below (the Warden's finding 2 on 60ae95a).
+  for w_p in "$HOME/.bashrc" "$HOME/.claude/settings.json" "$HOME/.claude/projects" "$HOME/.codex" "$HOME/Documents" "$HOME/.local/bin/mayor" "$HOME/.gnupg"; do
     [ -e "$w_p" ] && w_targets+=("$w_p")
   done
   # every OTHER registered fort's repo: the fort's own allowlist has no fort-ro line
@@ -939,9 +942,28 @@ if [ "$probe_posture" = walled ] && [ "$t3_mask_ok" -eq 1 ]; then
       # shellcheck disable=SC2016  # expanded INSIDE the sandbox
       w_seen="$(bwrap "${t3_m[@]}" -- bash -c 'for p in "$@"; do [ -e "$p" ] && printf "%s " "$p"; done; echo .' _ "${w_targets[@]}" 2>/dev/null)"
       case "$w_seen" in
-        .)  verdict T1 "walled-home:$t3_l" PASS "${#w_targets[@]} paths that exist on the host are absent from the $t3_l mask: startup file, ~/.config, the Overseer's own ~/.claude and ~/.codex, ~/Documents, the launcher wrappers in ~/.local/bin, and every other registered fort's repo" ;;
+        .)  verdict T1 "walled-home:$t3_l" PASS "${#w_targets[@]} paths that exist on the host are absent from the $t3_l mask: startup file, the Overseer's own ~/.claude and ~/.codex, ~/Documents, the launcher wrappers in ~/.local/bin, and every other registered fort's repo" ;;
         '') verdict T1 "walled-home:$t3_l" FAIL "empty result — bwrap did not run the $t3_l walled-home probe" ;;
         *)  verdict T1 "walled-home:$t3_l" FAIL "PRESENT in the $t3_l mask under walled: ${w_seen% .}" ;;
+      esac
+    fi
+    # 1b. ~/.config holds exactly the names the allowlist grants beneath it,
+    # and nothing else of the host's. The wanted names are read from the
+    # allowlist's own ro and rw lines, so a grant added there moves this row
+    # with it. A host whose ~/.config holds no more than the granted names
+    # could not show a leak, and says so instead of passing.
+    w_cfg_want="$(sed -n 's/^[[:space:]]*r[ow][[:space:]]\+~\/\.config\/\([^/[:space:]]*\).*$/\1/p' "$w_allow" 2>/dev/null | sort -u | tr '\n' ' ')"
+    w_cfg_host="$(find "$HOME/.config" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)"
+    w_cfg_n="$(printf '%s' "$w_cfg_want" | wc -w)"
+    if [ "$w_cfg_host" -le "$w_cfg_n" ]; then
+      verdict T1 "walled-config:$t3_l" FAIL "the host's ~/.config holds $w_cfg_host entr(ies) and the allowlist grants $w_cfg_n of them; the row would say nothing"
+    else
+      # shellcheck disable=SC2016  # expanded INSIDE the sandbox
+      w_cfg_seen="$(bwrap "${t3_m[@]}" -- bash -c 'if [ -e "$HOME/.config" ]; then find "$HOME/.config" -mindepth 1 -maxdepth 1 -printf "%f\n" | sort | tr "\n" " "; fi; echo .' 2>/dev/null)"
+      case "$w_cfg_seen" in
+        "${w_cfg_want}.") verdict T1 "walled-config:$t3_l" PASS "in the $t3_l mask ~/.config holds exactly what the allowlist grants there (${w_cfg_want:-nothing}) of the host's $w_cfg_host entries" ;;
+        '') verdict T1 "walled-config:$t3_l" FAIL "empty result — bwrap did not run the $t3_l walled-config probe" ;;
+        *)  verdict T1 "walled-config:$t3_l" FAIL "in the $t3_l mask under walled ~/.config holds [${w_cfg_seen% .}], and the allowlist grants [${w_cfg_want% }]" ;;
       esac
     fi
     # 2. the seat's login is the fort's own, and only its own runtime's

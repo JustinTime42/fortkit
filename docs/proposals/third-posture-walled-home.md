@@ -425,3 +425,37 @@ and its own two logins first: the throwaway fort here borrowed Manyhalls's.
 - Session transcripts of the throwaway forts remain in the login directory's
   `projects/`. The forts themselves, and their state and data directories, were
   removed the same day.
+
+### After the Warden's review of the third sitting (2026-12-04)
+
+One launch over the sitting's five gated commits (Ilva Trueglass,
+`e4c00b7..e6069e0`): **REQUEST-CHANGES**, one blocking finding, in
+`bin/fort-init` and not in the posture (a founder's uncommitted edits to the
+files `bd init` commits were committed under the factory's name; repaired in
+the fold, see `fortkit-mc0m.8`). On the posture's commits, nothing blocking.
+What her review changed here:
+
+- **Her finding 2, a false red the second commit introduced.** `ro
+  ~/.config/bd` makes `~/.config` exist in every walled mask, and two controls
+  asserted it absent: the probe's walled-home row and the Warden smoke's probe
+  16. The probe result in the table above (104 pass, 1 fail) was measured
+  BEFORE that grant; with it, the probe as it then stood reads three more
+  FAILs on a correct mask (measured with the old probe file: 98 pass, 3 fail).
+  The probe now has a row, walled-config, that reads the granted names from
+  the allowlist and asserts `~/.config` holds exactly those (quick probe under
+  walled after: 104 pass, 0 fail), and probe 16 is reworded to match. The
+  row's evidence is that old and new pair; it has no sabotage arm of its own.
+- **Her finding 6, explained.** Manyhalls's own Forge ran `bd` before the
+  `~/.dolt` grant because bd's Codex SessionStart hook ran at the start of its
+  session, outside Codex's per-command sandbox, and made the directory. Its
+  log reads `hook: SessionStart`; the founded fort's has no such line.
+- **Her finding 5, recorded in the allowlist.** A Dolt login made on this host
+  later would put key files under `~/.dolt/creds`, readable through the grant
+  (as under `full`). The allowlist says to narrow the grant to the one file
+  first.
+- **Her finding 4, a bead (`fortkit-i71p.15`).** The harness proves the
+  auto-memory switch is set, not that Claude Code honours it; a later version
+  could rename it silently.
+- **Her finding 7.** `[ -w ]` is honest evidence for the walled smoke table:
+  it calls access(2), Codex's per-command sandbox is mount-based, and a
+  denial it could not see would read as a false FAIL, never a false PASS.
