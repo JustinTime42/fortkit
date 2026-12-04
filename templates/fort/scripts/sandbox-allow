@@ -18,6 +18,15 @@ ro ~/.local/bin/claude
 ro ~/.local/share/claude
 ro ~/.gitconfig
 ro ~/.gitignore_global
+# bd's database engine (Dolt) reads its user config from ~/.dolt and makes that
+# directory when it is absent. The Forge cannot make it: Codex's own sandbox
+# holds the home directory read-only, and bd then fails with "database not
+# found". Measured 2026-12-04 in a founded fort's Forge smoke under this
+# posture (fortkit-i71p.8, third sitting). Read-only, as `full` has it. bd's own
+# user config sits beside it, so its first-run notice is not printed at the
+# head of every session's first bd command.
+ro ~/.dolt
+ro ~/.config/bd
 
 # The registry of forts, and the Overseer's signing records.
 ro ~/.claude/civilization.json
