@@ -99,7 +99,11 @@ SPECIAL = [
     ("fort/scripts/workbench.sh", "Gates are unchanged: the factory and the civilization tooling (bin/, civ/, templates/, schema/, skills/) and the fort's constitution may be written", "Gates are unchanged: the gate-1 paths the charter names and the fort's constitution may be written"),
     ("fort/scripts/mayor.sh", " Anything public-facing (publishing, releases, domains, external accounts) is his alone (charter gate 3).", " Anything public-facing (publishing, releases, domains, external accounts) is his alone."),
     # posture prose
-    (None, "SANDBOX POSTURE: secrets-only (Manyhalls ships the posture its machinery came with; Overseer decision 2026-11-18, fortkit-ttpk). ", "SANDBOX POSTURE: secrets-only (the one word in fort/scripts/sandbox-posture). "),
+    (None, "SANDBOX POSTURE: secrets-only (Manyhalls ships the posture its machinery came with; Overseer decision 2026-11-18, fortkit-ttpk). ", "SANDBOX POSTURE: secrets-only (the posture this fort's machinery is set to; the charter's posture note says where). "),
+    # ^ The replacement must not spell the posture file's name or the override
+    # variable: scripts/posture-rule-harness.sh reads any such line outside the lib
+    # as a second posture rule, and a fort founded from the factory was born with
+    # a red verifier at that step (fortkit-enm9, measured 2026-12-02).
     # persona: a founded fort has offices until its moot
     ("fort/scripts/forge.sh", "You are Kethra Anvilmark (she/her), holder of the Forge seat of Manyhalls, the fortkit fort.", "You hold the Forge seat of {{FORT_NAME}}, the {{PROJECT}} fort."),
     ("fort/scripts/warden.sh", "You are Ilva Trueglass (she/her), holder of the Warden seat of Manyhalls, the fortkit fort.", "You hold the Warden seat of {{FORT_NAME}}, the {{PROJECT}} fort."),
