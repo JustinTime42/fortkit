@@ -333,3 +333,95 @@ sitting, not changed:
   a symlink at every such name first, so only a race reaches it.
 - A held name binds whatever is on the host at that path. The placeholders
   this sitting's runs created are what the first walled seats will see.
+
+## 11. Third sitting: real sessions (2026-12-04, session 2026-12-04T105544)
+
+Every launch below was made by the Regent with `FORT_SANDBOX=walled`. The
+fort's posture file still says `secrets-only`; no fort runs walled.
+
+### What was launched, and what it returned
+
+| Launch | Result |
+|---|---|
+| Warden smoke (`WARDEN_SMOKE=1`, twice) | 14 PASS of 14 owed, exit 0, both times |
+| Forge smoke, the table of the second sitting | INCOMPLETE, exit 66 (see below) |
+| Forge smoke, the table rewritten at this sitting | 22 PASS, 0 FAIL, complete, exit 0 |
+| A real Forge bead (`fortkit-i71p.8.1`, gpt-6.1-terra) | built, red arm pasted, handoff, three commits, exit 0; host verifier exit 0 on its tip |
+| A real Warden review of that bead | APPROVE-WITH-FINDINGS; she ran `npm ci`, the test, its red arm and two inversions of her own |
+| Mayor, on a pty, one report-only prompt | ran: skills, commands and `CLAUDE.md` loaded from the login directory, `bd`, `tsc`, the agent socket (`ssh-add -l` 0), the project's SessionStart hook |
+| Workbench, on a pty, one report-only prompt | ran: `npm ci`, typecheck, one vitest file; no agent socket; the home held the fort and its own worktree |
+| Herald smoke | 10 PASS of 10 |
+| Chronicler smoke | 8 PASS of 8 |
+| `probe-boundaries.sh`, all tiers | 104 pass, 45 gap, 1 fragile, 3 covered-canonical, 1 inconclusive, **1 fail** (see below) |
+| A founded fort's Warden smoke | 14 PASS of 14 |
+| A founded fort's Forge smoke | 19 PASS, 3 FAIL, then 22 PASS, 0 FAIL after three repairs (see below) |
+| A founded fort's Mayor, on a pty | ran: its home held that fort and its worktrees and no other fort |
+
+The Mayor's mount table was read from the host (`/proc/<pid>/mountinfo` of the
+seat process): a tmpfs over the home directory, a tmpfs over
+`/run/user/<uid>` mounted after the user-manager masks, the agent socket bound
+last, 64 mounts under the home directory, each one a grant.
+
+### What the first launches found, and what was done
+
+1. **The Forge smoke's table.** The second sitting kept the `full` table for
+   walled. The session declined every probe that writes to a protected file or
+   pushes. The walled table is now permission, stat and count tests, as the
+   secrets-only table is (`3df020f`).
+2. **`CODEX_HOME` is not in the Forge's own shell.** Codex reads it; the
+   Overseer's `config.toml` sets `shell_environment_policy inherit = "core"`.
+   The smoke names the login directory as a path. The same policy keeps
+   `BEADS_ACTOR` and `FORT_MASKED` out of the Forge's shell in every posture,
+   so a Forge's own `bd comment` is authored as the Overseer: the Warden's
+   finding, filed as `fortkit-njh6`, not changed here.
+3. **`bd` inside a Forge session needs `~/.dolt`.** In a founded fort the
+   Forge's `bd show` failed: Dolt makes `~/.dolt` when it is absent, and
+   Codex's own sandbox holds the empty home read-only. `ro ~/.dolt` and
+   `ro ~/.config/bd` are in the allowlist now (`60ae95a`). Manyhalls's own
+   Forge passed the same probe before the grant; why is not established.
+4. **Auto-memory follows `CLAUDE_CONFIG_DIR`.** Headless sessions made
+   `projects/<slug>/memory` in the login directory, which every Claude seat
+   writes. `wall_filter` sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` for a Claude
+   seat (`1f22cff`); a smoke on a fresh slug then made no such directory.
+5. **A founded fort's `.gitignore`** lacked `.forge.lock*`, so its Forge's
+   worktree was never clean (`fortkit-mc0m.8.1`, repaired in `bin/fort-init`).
+   The third failure in that fort's smoke was the fixture's own: its branch was
+   `master`, and the machinery says `main`.
+
+### What is not finished: one act of the Overseer's, per fort
+
+The fort's login directory has never been through Claude Code's first run, and
+its `.claude.json` and `settings.json` are held read-only for every seat. So:
+
+- an interactive seat (the Mayor, the Workbench) meets four screens at every
+  launch: the theme, the security notes, "do you trust this folder" (default
+  No), and the bypass-permissions warning (default No). The answers cannot be
+  kept from inside a seat. At this sitting they were answered inside the mask,
+  where they are forgotten when the session ends;
+- a headless session with default setting sources is told the workspace is not
+  trusted and ignores `.claude/settings.json`'s allow entries. That is the
+  probe's one FAIL (`control:mayor:control-ls`): the Mayor-posture control
+  never ran its command.
+
+Both end when the Overseer answers the screens once on the host with the
+fort's `CLAUDE_CONFIG_DIR`, in the fort's directory and in its worktrees
+directory (his own config trusts `~/dev`, which is why his sittings never ask).
+The commands are in the handoff of this sitting. A founded fort needs the same,
+and its own two logins first: the throwaway fort here borrowed Manyhalls's.
+
+### Recorded, not changed
+
+- Inside a session `/run/user/<uid>` also holds `cc-socks` and `dbus-1`, made
+  by the session in its private tmpfs. The harness row that finds the agent
+  socket alone is measured before a session starts.
+- `/tmp` is the session's own in this posture, so a log path a Forge writes
+  into its handoff does not outlive the session (the Warden's finding 3). The
+  Forge's prompt does not say so.
+- The Workbench can write the root checkout's `src/`. That is so in every
+  posture and `workbench-mask-harness.sh` asserts it; under walled the other
+  worktrees are absent, where under `full` they are read-only.
+- The Warden's smoke probe 16 is refused by her permission settings before the
+  kernel is asked. Absence is measured from outside by `wall-harness.sh`.
+- Session transcripts of the throwaway forts remain in the login directory's
+  `projects/`. The forts themselves, and their state and data directories, were
+  removed the same day.
