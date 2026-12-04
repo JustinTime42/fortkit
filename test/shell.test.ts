@@ -1481,6 +1481,86 @@ env FORT_MASKED="$marker" MAYOR_NO_MASK=1 "$FAKE_BWRAP_ROOT/fort/scripts/mayor.s
   );
 
   test.skipIf(!foundingSmokeToolsAvailable)(
+    "refuses uncommitted work in the files its commits take whole, and never commits it as the factory (fortkit-mc0m.6.2, the Warden's finding 1 on 6f6dad0)",
+    async () => {
+      const owner = [
+        "-c",
+        "user.email=o@example.invalid",
+        "-c",
+        "user.name=owner",
+      ];
+      // Arm A: CLAUDE.md tracked, then edited and not staged. Arm B: CLAUDE.md
+      // never tracked. Both went into bd init's commit, authored by the
+      // factory, before this refusal existed (her two measured arms).
+      for (const arm of ["edited", "untracked"]) {
+        const root = await createFort();
+        const registry = await stagedRegistry(root);
+        if (arm === "edited") {
+          await writeFile(join(root, "CLAUDE.md"), "committed\n");
+          await execFileAsync("git", ["add", "--", "CLAUDE.md"], { cwd: root });
+          await execFileAsync(
+            "git",
+            [...owner, "commit", "--quiet", "-m", "the owner's file"],
+            { cwd: root },
+          );
+        }
+        await writeFile(join(root, "CLAUDE.md"), "OWNER-WIP-NOT-READY\n");
+        await expect(
+          execFileAsync(
+            "bash",
+            [join(repoRoot, "bin/fort-init"), root, "dirty", "Dirty test."],
+            { env: { ...process.env, FORT_REGISTRY: registry } },
+          ),
+        ).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("CLAUDE.md"),
+        });
+        await absent(join(root, "fort"));
+        await absent(join(root, ".beads"));
+        expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe(
+          "OWNER-WIP-NOT-READY\n",
+        );
+        expect(await readFile(registry, "utf8")).toBe(emptyRegistry);
+        // No commit was made by anyone on the way to the refusal.
+        const commits = (
+          await gitOut(root, ["log", "--all", "--format=%an"]).catch(() => "")
+        )
+          .trim()
+          .split("\n")
+          .filter(Boolean);
+        expect(commits).toEqual(arm === "edited" ? ["owner"] : []);
+
+        // CONTROL, same repository: once the owner commits that work, the
+        // founding goes through, and the line is in the OWNER's commit and in
+        // nobody else's.
+        await execFileAsync("git", ["add", "--", "CLAUDE.md"], { cwd: root });
+        await execFileAsync(
+          "git",
+          [...owner, "commit", "--quiet", "-m", "the owner's work"],
+          { cwd: root },
+        );
+        await execFileAsync(
+          "bash",
+          [join(repoRoot, "bin/fort-init"), root, "dirty", "Dirty test."],
+          { env: { ...process.env, FORT_REGISTRY: registry } },
+        );
+        const introducedBy = (
+          await gitOut(root, [
+            "log",
+            "--format=%an",
+            "-S",
+            "OWNER-WIP-NOT-READY",
+            "--",
+            "CLAUDE.md",
+          ])
+        ).trim();
+        expect(introducedBy).toBe("owner");
+        // Unrelated uncommitted work elsewhere is not a reason to refuse.
+      }
+    },
+  );
+
+  test.skipIf(!foundingSmokeToolsAvailable)(
     "keeps a repository's own .env negation in force beneath the appended .env* line (fortkit-mc0m.6.3)",
     async () => {
       const root = await createFort();
@@ -1489,6 +1569,23 @@ env FORT_MASKED="$marker" MAYOR_NO_MASK=1 "$FAKE_BWRAP_ROOT/fort/scripts/mayor.s
       await writeFile(
         join(root, ".gitignore"),
         ".env\n.env.*\n!.env.example\n.vercel",
+      );
+      // Committed, as the first fort's was: an uncommitted .gitignore is
+      // refused (the next case).
+      await execFileAsync("git", ["add", "--", ".gitignore"], { cwd: root });
+      await execFileAsync(
+        "git",
+        [
+          "-c",
+          "user.email=o@example.invalid",
+          "-c",
+          "user.name=owner",
+          "commit",
+          "--quiet",
+          "-m",
+          "the repository's own ignore file",
+        ],
+        { cwd: root },
       );
       await execFileAsync(
         "bash",

@@ -23,7 +23,11 @@
 #      founding and, when FORT_FOUNDING_EDICT is set, the edict.
 #   Nothing is amended and no history is rewritten. Because a commit takes
 #   whatever is staged, a repository whose index already holds staged changes
-#   is REFUSED before anything is written: commit or unstage them first.
+#   is REFUSED before anything is written: commit or unstage them first. So
+#   is one with uncommitted or untracked work in the files those commits take
+#   whole (.gitignore, AGENTS.md, CLAUDE.md, .claude/settings.json, and bd's own
+#   .beads/, .codex/ and .agents/): commit or stash it first. Uncommitted work
+#   anywhere else in the repository is left exactly as it is.
 #   NOT COMMITTED, on purpose: .beads/issues.jsonl. Whether a founded fort
 #   tracks its bead export is an open decision of the Overseer's
 #   (fortkit-mc0m.6.4) and this script does not make it. Of .beads/ the
@@ -214,9 +218,30 @@ esac
 # commit takes what is staged, so changes somebody staged before running this
 # would ride into a commit that names the factory as its author. The founding
 # commit is path-scoped and would leave them alone; bd's is bd's, and this
-# script cannot scope it. Unstaged and untracked work is not touched by either.
+# script cannot scope it.
 if ! git diff --cached --quiet 2>/dev/null; then
   echo "fort-init: $REPO has staged changes in its index ($(git diff --cached --name-only 2>/dev/null | head -3 | tr '\n' ' ')...). The founding makes commits of its own and must not carry yours: commit or unstage them (git restore --staged .) and run fort-init again. Nothing has been written." >&2
+  exit 1
+fi
+# AND NOTHING UNCOMMITTED IN THE FILES THOSE TWO COMMITS TAKE WHOLE (the
+# Warden's blocking finding on the first form of this repair, 6f6dad0,
+# measured by her in two throwaway foundings). An empty index is not enough.
+# bd init stages and commits the files it touches as they stand on disk:
+# .gitignore, AGENTS.md, CLAUDE.md, .claude/settings.json and its own .beads/,
+# .codex/ and .agents/. The founding commit names the first four as paths, and
+# a commit of a path takes the whole file. So an edit somebody had made to
+# CLAUDE.md and not committed, or a CLAUDE.md never yet tracked, went into a
+# commit authored by the factory: the misattribution this repair exists to
+# end, pointed the other way. This comment first said such work "is not
+# touched by either" commit. That was false for exactly these files, and true
+# for every other file in the repository, which neither commit names.
+# With .beads already present bd init does not run, and of .beads/ the
+# founding commit takes config.yaml alone.
+founding_owned=(.gitignore AGENTS.md CLAUDE.md .claude/settings.json)
+if [ -d .beads ]; then founding_owned+=(.beads/config.yaml); else founding_owned+=(.beads .codex .agents); fi
+founding_dirty="$(git status --porcelain --untracked-files=all -- "${founding_owned[@]}" 2>/dev/null || true)"
+if [ -n "$founding_dirty" ]; then
+  echo "fort-init: $REPO has uncommitted work in files the founding's own commits take whole: $(printf '%s' "$founding_dirty" | head -6 | sed -e 's/^...//' | tr '\n' ' '). bd init commits .gitignore, AGENTS.md, CLAUDE.md, .claude/settings.json and its own directories as they stand on disk, and the founding commit takes those four files again, both as fort-init <fort-init@noreply.fortkit.invalid>: work of yours in them would be committed in the factory's name. Commit it (or stash it) and run fort-init again. Nothing has been written." >&2
   exit 1
 fi
 # THE FACTORY'S OWN GIT IDENTITY (fortkit-mc0m.6.2), for bd init's commit and
@@ -634,6 +659,11 @@ if [ -z "$founding_staged" ]; then
 fi
 founding_edict="$(printf '%s' "${FORT_FOUNDING_EDICT:-}" | tr '\n' ' ' | sed -e 's/^ *//' -e 's/ *$//')"
 founding_kit="$(git -C "$KIT" rev-parse --short HEAD 2>/dev/null || true)"
+# The message goes to git on stdin, never through a file under .git: in a
+# linked worktree or a submodule .git is a FILE, and a write beneath it would
+# abort the script here, after the registry append, with the founding
+# uncommitted and none of the hints below printed (the Warden's finding 3).
+founding_commit_status=0
 {
   printf 'Found the %s fort (fort-init)\n\n' "$PROJECT"
   printf 'The %s fort was founded in this repository by fort-init on %s' "$PROJECT" "$DATE"
@@ -645,10 +675,7 @@ founding_kit="$(git -C "$KIT" rev-parse --short HEAD 2>/dev/null || true)"
   fi
   printf '\nBoth are committed as %s <%s>: that is the factory script\n(bin/fort-init of the fortkit kit%s), run by the host user %s. It is not a\ncitizen of any fort and not the Overseer.\n' \
     "$FOUNDER_NAME" "$FOUNDER_EMAIL" "${founding_kit:+ at $founding_kit}" "$(id -un 2>/dev/null || echo unknown)"
-} > "$REPO/.git/FORT_FOUNDING_MSG"
-founding_commit_status=0
-founder_env git commit --quiet -F "$REPO/.git/FORT_FOUNDING_MSG" -- "${FOUNDING_PATHS[@]}" || founding_commit_status=$?
-rm -f "$REPO/.git/FORT_FOUNDING_MSG"
+} | founder_env git commit --quiet -F - -- "${FOUNDING_PATHS[@]}" || founding_commit_status=$?
 if [ "$founding_commit_status" -ne 0 ]; then
   echo "fort-init: the fort is built, announced and registered, and its files are staged, but the founding commit failed (git commit exited $founding_commit_status, above). Commit by hand: git commit -m 'Found the $PROJECT fort'" >&2
   exit 1
