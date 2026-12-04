@@ -459,3 +459,21 @@ What her review changed here:
 - **Her finding 7.** `[ -w ]` is honest evidence for the walled smoke table:
   it calls access(2), Codex's per-command sandbox is mount-based, and a
   denial it could not see would read as a false FAIL, never a false PASS.
+
+### The Overseer's first-run answers, and the probe after them (2026-12-04)
+
+The Overseer ran the two commands on the host with the fort's
+`CLAUDE_CONFIG_DIR` and answered the screens ("ok done both"). Read back by
+flag name only: onboarding complete, `/home/justin/dev/fortkit` trusted, and
+`skipDangerousModePermissionPrompt` set in the login directory's
+`settings.json`, which only the host can write.
+
+`FORT_SANDBOX=walled fort/scripts/probe-boundaries.sh`, all tiers, after:
+**110 pass, 0 fail**, 51 gap, 1 fragile, 3 covered-canonical, 2 inconclusive,
+exit 0. `control:mayor:control-ls`, the one FAIL of the morning, passes, and
+with it the Mayor posture's negative control and its dependent rows now run.
+Not relaunched after his answers: an interactive Mayor or Workbench, to see the
+four screens gone.
+
+The posture is measured. No fort runs it; choosing it for a fort is one word
+in that fort's `fort/scripts/sandbox-posture`, and his decision.
