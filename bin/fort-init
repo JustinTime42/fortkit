@@ -2,7 +2,43 @@
 # fort-init — found a new fort in an existing git repo.
 # Extracted 2026-08-04 from the diff of Proofdelve (~/dev/ForgeOs) and Farlantern (~/dev/longburn).
 # Usage: fort-init <repo-path> <project-name> "<purpose sentence>" [founding-spec-path]
-# Env:   FORT_REGISTRY  path to the civilization registry, default
+#
+# THE PURPOSE MUST NOT RESTATE THE OVERSEER SENTENCE (fortkit-mc0m.6.1).
+#   templates/fort/charter.md supplies "One human (Justin, the Overseer) ..."
+#   itself, on the line after the purpose, in every founded charter. A purpose
+#   that carries it too founds a constitution that says it twice, and the first
+#   fort founded here did (2026-09-02). fort-init reads that sentence out of the
+#   template and REFUSES such a purpose before it writes anything.
+#
+# THIS SCRIPT COMMITS, TWICE, AND NEITHER COMMIT IS IN A PERSON'S NAME
+# (fortkit-mc0m.6.2). A grep of this file for `git commit` used to find
+# nothing and a founding committed anyway, because `bd init` commits its own
+# files partway through. Both commits are now made as
+#     fort-init <fort-init@noreply.fortkit.invalid>
+#   which is this script, not a citizen and not the Overseer:
+#   1. bd's own, "bd init: initialize beads issue tracking" (bd writes the
+#      message; it cannot be told not to commit);
+#   2. the FOUNDING COMMIT, after every write below, path-scoped to what the
+#      founding wrote and read back before committing. Its message names the
+#      founding and, when FORT_FOUNDING_EDICT is set, the edict.
+#   Nothing is amended and no history is rewritten. Because a commit takes
+#   whatever is staged, a repository whose index already holds staged changes
+#   is REFUSED before anything is written: commit or unstage them first.
+#   NOT COMMITTED, on purpose: .beads/issues.jsonl. Whether a founded fort
+#   tracks its bead export is an open decision of the Overseer's
+#   (fortkit-mc0m.6.4) and this script does not make it. Of .beads/ the
+#   founding commit takes one file, config.yaml, and only when bd's own commit
+#   already tracks it: this script changes it after bd commits it.
+#
+# .gitignore (fortkit-mc0m.6.3): a `.env*` line is appended when the file has
+#   none. The last match wins in a .gitignore, so any `!.env...` negation that
+#   already stood in the file (a tracked .env.example) is repeated beneath the
+#   new line and still holds. `.forge.lock*` and `fort/telemetry/` (the
+#   machinery's own residue, fortkit-mc0m.8.1) are appended when absent.
+# Env:   FORT_FOUNDING_EDICT  optional, free text on one line: the edict or
+#                       bead this founding runs under. Named in the founding
+#                       commit's message; left out when unset or empty.
+#        FORT_REGISTRY  path to the civilization registry, default
 #                       $HOME/.claude/civilization.json. Set it at a writable
 #                       path to found a throwaway fort without touching the
 #                       real civilization, which is what the factory's own
@@ -136,6 +172,62 @@ fi
 if [ ! -f "$REG" ]; then
   echo "fort-init: NOTE — there is no civilization registry at $REG, so this founding will mint one. For a real civilization that is a once-ever event. If you did not expect it: check FORT_REGISTRY, and check whether you are inside a Forge seat mask, where \$HOME/.claude is a tmpfs and a registry written there dies with the session." >&2
 fi
+# THE PURPOSE GUARD (fortkit-mc0m.6.1; design settled on that bead 2026-09-02).
+# templates/fort/charter.md carries the Overseer sentence on the first
+# non-blank line after {{PURPOSE}}. A purpose that restates it founds a
+# charter saying it twice, and nothing downstream notices: no lint, no render
+# check, exit 0. The sentence is READ FROM THE TEMPLATE here and never written
+# into this file: a copy kept here would stop matching, silently, the day the
+# template is reworded, and a guard that is present and matches nothing is
+# worse than none.
+# MATCHING is exact containment after both sides are lower-cased and their
+# whitespace collapsed, with the sentence's closing full stop dropped. The
+# full stop is dropped because the purpose that caused this bead carried the
+# sentence EXTENDED ("... owns all human-gated actions - including everything
+# public-facing ..."), which contains every word of it and not its last
+# character. A purpose that merely mentions the Overseer does not match.
+# If the template no longer has a sentence there, the founding is refused: the
+# guard cannot be derived, and saying so beats a guard that checks nothing.
+charter_template="$T/fort/charter.md"
+overseer_line="$(awk 'found && NF { print NR; exit } /\{\{PURPOSE\}\}/ { found = 1 }' "$charter_template" 2>/dev/null || true)"
+overseer_sentence=""
+if [ -n "$overseer_line" ]; then overseer_sentence="$(sed -n "${overseer_line}p" "$charter_template")"; fi
+purpose_norm() { printf '%s' "$1" | tr '\n\t' '  ' | tr -s ' ' | tr '[:upper:]' '[:lower:]' | sed -e 's/^ //' -e 's/ $//'; }
+overseer_needle="$(purpose_norm "$overseer_sentence")"
+overseer_needle="${overseer_needle%.}"
+case "$overseer_needle" in
+  ''|'#'*)
+    echo "fort-init: templates/fort/charter.md has no sentence on the first non-blank line after {{PURPOSE}} (found: '${overseer_sentence:0:60}'), so the check that a purpose does not restate the template's Overseer sentence cannot be made. The template moved: read bin/fort-init's purpose guard and the template together. Nothing has been written." >&2
+    exit 1 ;;
+esac
+if [ "${#overseer_needle}" -lt 40 ]; then
+  echo "fort-init: the line after {{PURPOSE}} in templates/fort/charter.md is only ${#overseer_needle} characters ('$overseer_sentence'), too short to be the Overseer sentence the purpose guard matches on. The template moved: read bin/fort-init's purpose guard and the template together. Nothing has been written." >&2
+  exit 1
+fi
+case "$(purpose_norm "$PURPOSE")" in
+  *"$overseer_needle"*)
+    echo "fort-init: the purpose restates a sentence the charter template already supplies. templates/fort/charter.md line $overseer_line reads: \"$overseer_sentence\" and is rendered into every founded charter directly after the purpose, so this founding would say it twice. Remove that sentence (the whole paragraph, if the purpose gives it one) from the purpose and run fort-init again. If this fort needs the sentence to say more, that is an amendment to the founded charter, made after the founding. Nothing has been written." >&2
+    exit 1 ;;
+esac
+# THE INDEX MUST BE EMPTY (fortkit-mc0m.6.2). This founding commits twice: bd
+# init's own commit, then the founding commit at the foot of this script. A
+# commit takes what is staged, so changes somebody staged before running this
+# would ride into a commit that names the factory as its author. The founding
+# commit is path-scoped and would leave them alone; bd's is bd's, and this
+# script cannot scope it. Unstaged and untracked work is not touched by either.
+if ! git diff --cached --quiet 2>/dev/null; then
+  echo "fort-init: $REPO has staged changes in its index ($(git diff --cached --name-only 2>/dev/null | head -3 | tr '\n' ' ')...). The founding makes commits of its own and must not carry yours: commit or unstage them (git restore --staged .) and run fort-init again. Nothing has been written." >&2
+  exit 1
+fi
+# THE FACTORY'S OWN GIT IDENTITY (fortkit-mc0m.6.2), for bd init's commit and
+# the founding commit: resolvable (the usage header of this file names it) and
+# nobody's personal name. Scoped to the commands run through founder_env.
+FOUNDER_NAME="fort-init"
+FOUNDER_EMAIL="fort-init@noreply.fortkit.invalid"
+founder_env() {
+  GIT_AUTHOR_NAME="$FOUNDER_NAME" GIT_AUTHOR_EMAIL="$FOUNDER_EMAIL" \
+  GIT_COMMITTER_NAME="$FOUNDER_NAME" GIT_COMMITTER_EMAIL="$FOUNDER_EMAIL" "$@"
+}
 # The roster check belongs to the preflight: it reads templates/ only.
 SEATS=(mayor forge warden workbench)
 SEAT_OFFICES=$(IFS=/; echo "${SEATS[*]}")
@@ -146,7 +238,16 @@ for s in "${SEATS[@]}"; do
   fi
 done
 # ------------------------------- end of the no-mutation block; writes begin here
-[ -d .beads ] || bd init
+# bd init COMMITS (its own files, its own message; it has no switch for that).
+# It runs under the factory's identity so the commit is not in the name of
+# whoever's git config this shell has (fortkit-mc0m.6.2: the first fort's was
+# 18 files under the Overseer's own name and email). The founding commit at
+# the foot of this script follows it and says what the pair are.
+BD_INIT_RAN=0
+if [ ! -d .beads ]; then
+  founder_env bd init
+  BD_INIT_RAN=1
+fi
 
 # The colony projection reads this passive export.  Use Beads' built-in
 # post-write exporter; do not install a hook under .beads, whose hook trees are
@@ -365,7 +466,33 @@ done
 # Gitignore. fort/events/*.jsonl is deliberately NOT ignored since cycle 7
 # (fortkit-i4y): the event stream is the fort's audit record — tracked, it is
 # tamper-evident and rides the offsite backup.
-grep -q "^\.env\*" .gitignore 2>/dev/null || printf ".env*\n" >> .gitignore
+#
+# AN APPEND TO .gitignore IS NOT ADDITIVE (fortkit-mc0m.6.3). The last matching
+# line wins, so `.env*` appended beneath a repository's own `!.env.example`
+# silently reverses it: measured in the first fort founded here with
+# `git check-ignore -v --no-index .env.example`. The secrets line is still
+# appended (the fort wants every .env spelling ignored, whatever the repository
+# ignored before), and every negation of a .env name that already stood in the
+# file is repeated beneath it, in its original order, so each still holds. The
+# kernel mask is what keeps secrets from seats; this is repository hygiene.
+if ! grep -q "^\.env\*" .gitignore 2>/dev/null; then
+  kept_negations="$(grep -E '^!(.*/)?\.env[^/]*/?$' .gitignore 2>/dev/null || true)"
+  if [ -s .gitignore ] && [ -n "$(tail -c1 .gitignore)" ]; then printf '\n' >> .gitignore; fi
+  printf '.env*\n' >> .gitignore
+  if [ -n "$kept_negations" ]; then
+    printf '# fort-init: repeated from above, so each still holds beneath the .env* line (the last match wins)\n%s\n' "$kept_negations" >> .gitignore
+    echo "fort-init: NOTE: .gitignore already un-ignored $(printf '%s' "$kept_negations" | tr '\n' ' '). Each is repeated beneath the new .env* line and still holds." >&2
+  fi
+fi
+# THE FORT'S OWN MACHINE RESIDUE (fortkit-mc0m.8.1). forge.sh holds
+# <worktree>/.forge.lock, and writes .forge.lock.info beside it, for as long as
+# a Forge works; the boundary probes write under fort/telemetry/. The capital
+# ignores both; a founded fort did not, so its Forge never saw a clean worktree
+# (measured: its smoke's clean-tree probe failed on exactly those two names).
+# Appended line by line, each only when the file has no such line.
+for ignore_line in '.forge.lock*' 'fort/telemetry/'; do
+  if ! grep -qxF -- "$ignore_line" .gitignore 2>/dev/null; then printf '%s\n' "$ignore_line" >> .gitignore; fi
+done
 
 # THE FOUNDING IS ANNOUNCED FIRST AND REGISTERED SECOND, ADJACENT, WITH NOTHING
 # BETWEEN THEM (fortkit-fg7s / fortkit-2twy). These two steps used to sit the
@@ -457,9 +584,80 @@ if [ "$CONSOLIDATE_STATUS" -ne 0 ]; then
   exit "$CONSOLIDATE_STATUS"
 fi
 
+# THE FOUNDING COMMIT (fortkit-mc0m.6.2, shape (b), the Overseer's decision of
+# 2026-09-02). LAST, after every write above including the registry append and
+# the distilled view, so it holds the finished founding and not another partial
+# state. bd's commit stays exactly as bd made it; this one follows it and says
+# what happened. Nothing is amended.
+# PATH-SCOPED, AND READ BACK. The target is somebody's live checkout. The
+# paths are the ones this script wrote: fort/ whole, every rendered template
+# outside it, the permission profile, the two instruction files and
+# .gitignore. Never `git add .`. After staging, the index is read back and the
+# founding refuses to commit if it holds a path outside that list; the commit
+# itself names the paths as well, so it could not take one even then.
+# Of .beads/ only config.yaml is taken, below (see the usage header:
+# fortkit-mc0m.6.4 is not decided here).
+FOUNDING_PATHS=(fort .claude/settings.json AGENTS.md CLAUDE.md .gitignore)
+while IFS= read -r rel; do
+  case "$rel" in fort/*) continue ;; esac
+  FOUNDING_PATHS+=("$(dest_of "$rel")")
+done < <(template_files)
+# .beads/config.yaml, when bd tracks it: bd's commit holds it as bd wrote it,
+# and the `bd config set` lines near the top of this script then changed it
+# (the export settings this founding chose). Left out, the repository would
+# keep a tracked file modified by the founding and committed by nobody.
+if git ls-files --error-unmatch .beads/config.yaml >/dev/null 2>&1 && ! git diff --quiet -- .beads/config.yaml 2>/dev/null; then
+  FOUNDING_PATHS+=(.beads/config.yaml)
+fi
+founding_by_hand="git add -- fort scripts .claude docs AGENTS.md CLAUDE.md .gitignore && git commit -m 'Found the $PROJECT fort'"
+if ! git add -- "${FOUNDING_PATHS[@]}"; then
+  echo "fort-init: the fort is built, announced and registered, but its files could not be staged for the founding commit (git add failed, above). Nothing is committed beyond bd's own commit. Stage and commit by hand: $founding_by_hand" >&2
+  exit 1
+fi
+founding_staged="$(git diff --cached --name-only)"
+founding_stray=""
+while IFS= read -r staged_path; do
+  [ -n "$staged_path" ] || continue
+  staged_ok=0
+  for founding_path in "${FOUNDING_PATHS[@]}"; do
+    case "$staged_path" in "$founding_path"|"$founding_path"/*) staged_ok=1; break ;; esac
+  done
+  if [ "$staged_ok" -eq 0 ]; then founding_stray="$founding_stray $staged_path"; fi
+done <<< "$founding_staged"
+if [ -n "$founding_stray" ]; then
+  echo "fort-init: the index holds paths the founding did not write:$founding_stray. The fort is built, announced and registered; the founding commit was NOT made, so that nothing of yours is committed in the factory's name. Look at git status, then commit the founding by hand: $founding_by_hand" >&2
+  exit 1
+fi
+if [ -z "$founding_staged" ]; then
+  echo "fort-init: nothing was staged for the founding commit, which cannot be right after a founding. The fort is built, announced and registered; look at git status and commit by hand: $founding_by_hand" >&2
+  exit 1
+fi
+founding_edict="$(printf '%s' "${FORT_FOUNDING_EDICT:-}" | tr '\n' ' ' | sed -e 's/^ *//' -e 's/ *$//')"
+founding_kit="$(git -C "$KIT" rev-parse --short HEAD 2>/dev/null || true)"
+{
+  printf 'Found the %s fort (fort-init)\n\n' "$PROJECT"
+  printf 'The %s fort was founded in this repository by fort-init on %s' "$PROJECT" "$DATE"
+  if [ -n "$founding_edict" ]; then printf ', under %s' "$founding_edict"; fi
+  printf '.\n\n'
+  printf 'This commit holds what the founding wrote: fort/ (charter, seats, launchers,\nmemory, the first events), the rendered machinery under scripts/, .claude/ and\ndocs/, the fort section of AGENTS.md and CLAUDE.md, the permission profile and\nthe .gitignore line.\n'
+  if [ "$BD_INIT_RAN" -eq 1 ]; then
+    printf '\nThe commit before it, "bd init: ...", is the bead tracker'"'"'s own: bd init\ncommits its files partway through a founding, before the rest of the tree\nexists. The two together are the founding. Nothing was amended.\n'
+  fi
+  printf '\nBoth are committed as %s <%s>: that is the factory script\n(bin/fort-init of the fortkit kit%s), run by the host user %s. It is not a\ncitizen of any fort and not the Overseer.\n' \
+    "$FOUNDER_NAME" "$FOUNDER_EMAIL" "${founding_kit:+ at $founding_kit}" "$(id -un 2>/dev/null || echo unknown)"
+} > "$REPO/.git/FORT_FOUNDING_MSG"
+founding_commit_status=0
+founder_env git commit --quiet -F "$REPO/.git/FORT_FOUNDING_MSG" -- "${FOUNDING_PATHS[@]}" || founding_commit_status=$?
+rm -f "$REPO/.git/FORT_FOUNDING_MSG"
+if [ "$founding_commit_status" -ne 0 ]; then
+  echo "fort-init: the fort is built, announced and registered, and its files are staged, but the founding commit failed (git commit exited $founding_commit_status, above). Commit by hand: git commit -m 'Found the $PROJECT fort'" >&2
+  exit 1
+fi
+
 echo ""
 echo "fort-init: the $PROJECT fort is founded at $REPO"
-echo "Next: (1) commit; (2) hold the Founding Moot (names, pronouns, personalities, fort name), then update"
+echo "Committed as $FOUNDER_NAME <$FOUNDER_EMAIL>: $(git log -1 --format='%h %s' 2>/dev/null)$([ "$BD_INIT_RAN" -eq 1 ] && echo ", after bd init's own commit")."
+echo "Next: (1) read git log -2 and git status (.beads/issues.jsonl is left uncommitted on purpose); (2) hold the Founding Moot (names, pronouns, personalities, fort name), then update"
 echo "      charter, seats, the launchers' prompts, seat_identity in fort/scripts/lib/seat-sandbox.sh and the registry;"
 echo "      (3) wire the product gate in scripts/verify-impl.sh (it fails by design until you do);"
 echo "      (4) name this fort's gate-1 paths in the charter and in the gate-1-surface arms of fleet.sh and warden.sh;"

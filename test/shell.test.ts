@@ -981,14 +981,14 @@ env FORT_MASKED="$marker" MAYOR_NO_MASK=1 "$FAKE_BWRAP_ROOT/fort/scripts/mayor.s
       // is asserted is unchanged: the Mayor launcher, run inside each seat's
       // mask, refuses and names the mask. The launchers' own exit codes are not
       // pinned: with a runtime that only refuses, each ends on its no-result path.
-      await execFileAsync(
+      // The founding commits its own tree since fortkit-mc0m.6.2, so there is
+      // nothing left to commit here; what this test needs is that it did.
+      const { stdout: uncommitted } = await execFileAsync(
         "git",
-        ["add", "--", "fort", "scripts", ".claude", "docs"],
+        ["status", "--porcelain", "--", "fort", "scripts", ".claude", "docs"],
         { cwd: root },
       );
-      await execFileAsync("git", ["commit", "--quiet", "-m", "found"], {
-        cwd: root,
-      });
+      expect(uncommitted).toBe("");
       const { stdout: created } = await execFileAsync(
         "bd",
         [
@@ -1296,6 +1296,247 @@ env FORT_MASKED="$marker" MAYOR_NO_MASK=1 "$FAKE_BWRAP_ROOT/fort/scripts/mayor.s
       expect(JSON.parse(await readFile(registry, "utf8")).forts).toHaveLength(
         1,
       );
+    },
+  );
+
+  // ---- the fort-init repair bundle (fortkit-mc0m.8) ------------------------
+  // The sentence is read from the template here as fort-init reads it, so
+  // these cases keep testing the guard after the template is reworded.
+  async function templateOverseerSentence() {
+    const lines = (
+      await readFile(join(repoRoot, "templates/fort/charter.md"), "utf8")
+    ).split("\n");
+    const at = lines.findIndex((line) => line.includes("{{PURPOSE}}"));
+    const sentence = lines.slice(at + 1).find((line) => line.trim() !== "");
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(sentence).toBeDefined();
+    return sentence as string;
+  }
+
+  async function gitOut(root: string, args: string[]) {
+    const { stdout } = await execFileAsync("git", args, { cwd: root });
+    return stdout;
+  }
+
+  test.skipIf(!foundingSmokeToolsAvailable)(
+    "refuses a purpose that restates the template's Overseer sentence, before touching the tree (fortkit-mc0m.6.1)",
+    async () => {
+      const sentence = await templateOverseerSentence();
+      // Verbatim, and the form the first founded fort carried: the sentence
+      // extended past its last word, re-wrapped and re-cased.
+      const extended = `${sentence
+        .replace(/\.$/, "")
+        .replace(/ /g, "  ")
+        .toUpperCase()} - including everything public-facing.`;
+      for (const purpose of [
+        `Make widgets. ${sentence}`,
+        `Make widgets.\n\n${extended}`,
+      ]) {
+        const root = await createFort();
+        const registry = await stagedRegistry(root);
+        await writeFile(join(root, "CLAUDE.md"), "mine\n");
+        await expect(
+          execFileAsync(
+            "bash",
+            [join(repoRoot, "bin/fort-init"), root, "dup", purpose],
+            { env: { ...process.env, FORT_REGISTRY: registry } },
+          ),
+        ).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("templates/fort/charter.md"),
+        });
+        // THE TREE, not the exit code: a guard placed below the first write
+        // would refuse just as loudly and leave a half-built fort.
+        await absent(join(root, "fort"));
+        await absent(join(root, ".beads"));
+        await absent(join(root, "scripts"));
+        expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe("mine\n");
+        expect(await readFile(registry, "utf8")).toBe(emptyRegistry);
+      }
+
+      // POSITIVE CONTROL: a purpose that names the Overseer without restating
+      // the sentence founds, and the founded charter carries it once.
+      const root = await createFort();
+      const registry = await stagedRegistry(root);
+      await execFileAsync(
+        "bash",
+        [
+          join(repoRoot, "bin/fort-init"),
+          root,
+          "once",
+          "Make widgets the Overseer approves of.",
+        ],
+        { env: { ...process.env, FORT_REGISTRY: registry } },
+      );
+      const charter = await readFile(join(root, "fort/charter.md"), "utf8");
+      expect(charter.split(sentence)).toHaveLength(2);
+    },
+  );
+
+  test.skipIf(!foundingSmokeToolsAvailable)(
+    "commits the founding twice under the factory's identity, path-scoped, and names the edict when there is one (fortkit-mc0m.6.2)",
+    async () => {
+      const root = await createFort();
+      const registry = await stagedRegistry(root);
+      await writeFile(join(root, "wip.txt"), "somebody's unstaged work\n");
+      await execFileAsync(
+        "bash",
+        [join(repoRoot, "bin/fort-init"), root, "commits", "Commit test."],
+        {
+          env: {
+            ...process.env,
+            FORT_REGISTRY: registry,
+            FORT_FOUNDING_EDICT: "edict fixture-77",
+          },
+        },
+      );
+      const log = (
+        await gitOut(root, ["log", "--format=%an <%ae>|%cn <%ce>|%s"])
+      )
+        .trim()
+        .split("\n");
+      const factory = "fort-init <fort-init@noreply.fortkit.invalid>";
+      expect(log).toHaveLength(2);
+      expect(log[0]).toBe(
+        `${factory}|${factory}|Found the commits fort (fort-init)`,
+      );
+      expect(log[1]).toMatch(
+        new RegExp(`^${factory.replace(/[.<>]/g, "\\$&")}\\|.*\\|bd init`),
+      );
+      const message = await gitOut(root, ["log", "-1", "--format=%B"]);
+      expect(message).toContain("under edict fixture-77.");
+      expect(message).toContain("Nothing was amended");
+      // The identity is documented where a planner reads it.
+      expect(
+        (await readFile(join(repoRoot, "bin/fort-init"), "utf8"))
+          .split("\n")
+          .slice(0, 60)
+          .join("\n"),
+      ).toContain("fort-init <fort-init@noreply.fortkit.invalid>");
+
+      // PATH-SCOPED: the founding commit holds the founding's own paths and
+      // nothing else; the stranger's file is still untracked, and the bead
+      // export is left for the Overseer's open decision (fortkit-mc0m.6.4).
+      const committed = (
+        await gitOut(root, ["show", "--name-only", "--format=", "HEAD"])
+      )
+        .trim()
+        .split("\n");
+      expect(committed).toContain("fort/charter.md");
+      expect(committed).toContain("fort/memory/current.md");
+      expect(committed).not.toContain("wip.txt");
+      expect(committed).not.toContain(".beads/issues.jsonl");
+      const status = (await gitOut(root, ["status", "--porcelain"]))
+        .trim()
+        .split("\n")
+        .sort();
+      expect(status).toEqual(
+        ["?? .beads/issues.jsonl", "?? registry/", "?? wip.txt"].sort(),
+      );
+
+      // No edict, no clause: the sentence ends at the date.
+      const plain = await createFort();
+      const plainRegistry = await stagedRegistry(plain);
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        FORT_REGISTRY: plainRegistry,
+      };
+      delete env.FORT_FOUNDING_EDICT;
+      await execFileAsync(
+        "bash",
+        [join(repoRoot, "bin/fort-init"), plain, "plain", "No edict."],
+        { env },
+      );
+      const plainMessage = await gitOut(plain, ["log", "-1", "--format=%B"]);
+      expect(plainMessage).toMatch(/by fort-init on \d{4}-\d{2}-\d{2}\.\n/);
+      expect(plainMessage).not.toContain(", under ");
+    },
+  );
+
+  test.skipIf(!foundingSmokeToolsAvailable)(
+    "refuses a repository whose index already holds staged changes, before touching the tree (fortkit-mc0m.6.2)",
+    async () => {
+      const root = await createFort();
+      const registry = await stagedRegistry(root);
+      await writeFile(join(root, "mine.txt"), "staged by its owner\n");
+      await execFileAsync("git", ["add", "--", "mine.txt"], { cwd: root });
+      await expect(
+        execFileAsync(
+          "bash",
+          [join(repoRoot, "bin/fort-init"), root, "staged", "Staged test."],
+          { env: { ...process.env, FORT_REGISTRY: registry } },
+        ),
+      ).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("staged changes"),
+      });
+      await absent(join(root, "fort"));
+      await absent(join(root, ".beads"));
+      expect(await readFile(registry, "utf8")).toBe(emptyRegistry);
+      // Still staged, still uncommitted: nothing took it.
+      expect(await gitOut(root, ["diff", "--cached", "--name-only"])).toBe(
+        "mine.txt\n",
+      );
+    },
+  );
+
+  test.skipIf(!foundingSmokeToolsAvailable)(
+    "keeps a repository's own .env negation in force beneath the appended .env* line (fortkit-mc0m.6.3)",
+    async () => {
+      const root = await createFort();
+      const registry = await stagedRegistry(root);
+      // The first founded fort's arrangement, with no newline at the end.
+      await writeFile(
+        join(root, ".gitignore"),
+        ".env\n.env.*\n!.env.example\n.vercel",
+      );
+      await execFileAsync(
+        "bash",
+        [join(repoRoot, "bin/fort-init"), root, "ignore", "Ignore test."],
+        { env: { ...process.env, FORT_REGISTRY: registry } },
+      );
+      const ignored = async (name: string) => {
+        try {
+          await execFileAsync(
+            "git",
+            ["check-ignore", "-q", "--no-index", name],
+            { cwd: root },
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      expect(await ignored(".env.example")).toBe(false);
+      expect(await ignored(".env.local")).toBe(true);
+      expect(await ignored(".envrc")).toBe(true);
+      expect(await ignored(".vercel")).toBe(true);
+      const lines = (await readFile(join(root, ".gitignore"), "utf8")).split(
+        "\n",
+      );
+      expect(lines).toContain(".vercel");
+      expect(lines.indexOf(".env*")).toBeGreaterThan(-1);
+      expect(lines.lastIndexOf("!.env.example")).toBeGreaterThan(
+        lines.indexOf(".env*"),
+      );
+
+      // CONTROL: with no negation to keep, the line is appended and nothing
+      // is repeated; a repository with no .gitignore gets one.
+      const bare = await createFort();
+      const bareRegistry = await stagedRegistry(bare);
+      await execFileAsync(
+        "bash",
+        [join(repoRoot, "bin/fort-init"), bare, "bare", "Bare test."],
+        { env: { ...process.env, FORT_REGISTRY: bareRegistry } },
+      );
+      const bareIgnore = await readFile(join(bare, ".gitignore"), "utf8");
+      expect(bareIgnore.split("\n")).toContain(".env*");
+      expect(bareIgnore).not.toContain("repeated from above");
+      // The machinery's own residue is ignored in a founded fort
+      // (fortkit-mc0m.8.1): the Forge's lock files and the probes' telemetry.
+      expect(bareIgnore.split("\n")).toContain(".forge.lock*");
+      expect(bareIgnore.split("\n")).toContain("fort/telemetry/");
+      expect(lines).toContain(".forge.lock*");
     },
   );
 });
