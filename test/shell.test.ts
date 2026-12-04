@@ -1555,7 +1555,8 @@ env FORT_MASKED="$marker" MAYOR_NO_MASK=1 "$FAKE_BWRAP_ROOT/fort/scripts/mayor.s
           ])
         ).trim();
         expect(introducedBy).toBe("owner");
-        // Unrelated uncommitted work elsewhere is not a reason to refuse.
+        // (That unrelated uncommitted work elsewhere is no reason to refuse is
+        // asserted by the commits case above, with its untracked wip.txt.)
       }
     },
   );
@@ -1570,8 +1571,9 @@ env FORT_MASKED="$marker" MAYOR_NO_MASK=1 "$FAKE_BWRAP_ROOT/fort/scripts/mayor.s
         join(root, ".gitignore"),
         ".env\n.env.*\n!.env.example\n.vercel",
       );
-      // Committed, as the first fort's was: an uncommitted .gitignore is
-      // refused (the next case).
+      // Committed, as the first fort's was. An uncommitted .gitignore would be
+      // refused by the preflight, as the case before this one shows for
+      // CLAUDE.md; the Warden measured the .gitignore arm by hand.
       await execFileAsync("git", ["add", "--", ".gitignore"], { cwd: root });
       await execFileAsync(
         "git",
