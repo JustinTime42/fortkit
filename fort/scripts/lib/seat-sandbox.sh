@@ -1106,9 +1106,13 @@ FORT_SSH_CONFIG
 # Also outside $HOME: /run/user/<uid> and /var/tmp become private, and every
 # seat gets its own pid namespace. SSH_AUTH_SOCK and every credential-shaped
 # variable are dropped from the environment.
-# NOT DONE YET (the third sitting of fortkit-i71p.8): a real session of each
-# seat under the posture. Until that is measured no fort of this civilization
-# runs walled.
+# MEASURED WITH REAL SESSIONS at the third sitting of fortkit-i71p.8
+# (2026-12-04): each seat of this fort and the two civilization seats launched
+# under the posture, both smokes, the boundary probe with its model tier, and a
+# founded fort's Mayor, Forge and Warden. What that found is in
+# docs/proposals/third-posture-walled-home.md, section 11. No fort runs walled
+# yet: choosing it is the Overseer's, and it wants one act of his first (the
+# login directory's first-run and trust answers, given once on the host).
 # ============================================================================
 WALL_SENTINEL=--wall-unsealed
 WALL_RO=(); WALL_RW=(); WALL_PERMIT_RO=(); WALL_PERMIT_RW=()
@@ -1528,7 +1532,7 @@ wall_filter() {
         # finding 3 on c4cc50f). Credential-shaped names are dropped whoever
         # added them; SSH_AUTH_SOCK is dropped because its socket is gone.
         case "${mask[i+1]:-}" in
-          CLAUDE_CONFIG_DIR|CODEX_HOME|SSH_AUTH_SOCK) ;;
+          CLAUDE_CONFIG_DIR|CODEX_HOME|SSH_AUTH_SOCK|CLAUDE_CODE_DISABLE_AUTO_MEMORY) ;;
           *_API_KEY|*TOKEN*|*SECRET*|*PASSWORD*|*_BASE_URL|*_API_BASE) ;;
           *) out+=("$opt" "${mask[i+1]:-}" "${mask[i+2]:-}") ;;
         esac
@@ -1572,6 +1576,20 @@ wall_filter() {
     fi
     out+=(--setenv "$auth_var" "$WALL_AUTH_ARM")
   fi
+  # CLAUDE CODE'S AUTO-MEMORY IS OFF FOR A CLAUDE SEAT UNDER THIS POSTURE (the
+  # third sitting, 2026-12-04). It writes projects/<slug>/memory/MEMORY.md in
+  # the config directory and loads it into the next session of that project.
+  # Measured: it follows CLAUDE_CONFIG_DIR (the walled sessions made
+  # projects/-home-justin-dev-fortkit/memory in the fort's login directory),
+  # and projects/ is writable to every Claude seat, because that is where a
+  # session writes its transcript. So one seat could leave instruction there
+  # for the Mayor's next launch: the class the held names above close for
+  # settings.json and CLAUDE.md, in a directory that cannot be held. The fort
+  # keeps its memory in fort/memory/ and its seats are told not to use
+  # MEMORY.md files, so nothing is lost by switching it off. Dropped in the
+  # loop above and set here, last, so no launcher and no launching shell
+  # decides it.
+  if [ "$seat" = claude ]; then out+=(--setenv CLAUDE_CODE_DISABLE_AUTO_MEMORY 1); fi
   mask=("${out[@]}")
   # Assert the result rather than trusting the loop above.
   local k home_tmpfs=0

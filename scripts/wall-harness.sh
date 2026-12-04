@@ -151,6 +151,7 @@ echo "leak2=$(by /tmp/wall-leak2/secret.txt)"
 echo "tool_env=$(by "$fx/tool/.env.local")"
 echo "claude_dir=${CLAUDE_CONFIG_DIR:-unset}"
 echo "codex_dir=${CODEX_HOME:-unset}"
+echo "automem=${CLAUDE_CODE_DISABLE_AUTO_MEMORY:-unset}"
 echo "auth_claude=$(ex "$fx/auth/claude")"
 echo "auth_codex=$(ex "$fx/auth/codex")"
 echo "ssh_sock=${SSH_AUTH_SOCK:-unset}"
@@ -307,6 +308,10 @@ check "the same through a symlink that lives outside the home directory" "$(val 
 check "a secret spelling inside a plain ro grant reads empty" "$(val "$out" tool_env)" 0
 check "CLAUDE_CONFIG_DIR is the fort's own login, not the launching shell's" "$(val "$out" claude_dir)" "$fx/auth/claude"
 check "CODEX_HOME does not reach a Claude seat" "$(val "$out" codex_dir)" unset
+# Auto-memory under projects/<slug>/memory in the login directory is instruction
+# the next session of ANY Claude seat would load, and that directory is one all
+# of them write (the third sitting measured that it follows CLAUDE_CONFIG_DIR).
+check "auto-memory is switched off for a Claude seat" "$(val "$out" automem)" 1
 check "the other runtime's login directory is absent" "$(val "$out" auth_codex)" no
 check "SSH_AUTH_SOCK is dropped" "$(val "$out" ssh_sock)" unset
 check "a credential-shaped variable a launcher added is dropped" "$(val "$out" foo_key)" unset
@@ -374,6 +379,7 @@ out="$(run "$lib" codex)"
 check "the mask builds" "$(val "$out" mask)" ""
 check "CODEX_HOME is the fort's own login" "$(val "$out" codex_dir)" "$fx/auth/codex"
 check "CLAUDE_CONFIG_DIR does not reach the Forge" "$(val "$out" claude_dir)" unset
+check "the Claude auto-memory switch does not reach the Forge" "$(val "$out" automem)" unset
 check "the Claude login directory is absent" "$(val "$out" auth_claude)" no
 check "the home directory holds exactly one entry" "$(val "$out" home_ls)" "dev"
 
