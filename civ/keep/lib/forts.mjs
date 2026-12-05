@@ -1,7 +1,7 @@
 // The Civ Keep's fort registry: every fort of every civilization on this host.
 //
 // Sources are the two registries the factories write: ~/.claude/civilization.json
-// (production: Proofdelve, Farlantern, Manyhalls, Kithmason) and
+// (production: Proofdelve, Farlantern, Manyhalls; Kithmason was retired from it on 2026-12-04, civ/registry-retired.json) and
 // ~/.claude/greenlab.json (Greenlab: plot, Scionhall). A fort added to either by
 // fort-init appears here at the next refresh with no code change.
 //

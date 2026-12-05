@@ -1,0 +1,20 @@
+{
+  "retired": [
+    {
+      "entry": {
+        "project": "Who Want Where When",
+        "repo": "/home/justin/dev/WWWW",
+        "founded": "2026-09-02",
+        "fort_name": "Kithmason"
+      },
+      "retired": "2026-12-04",
+      "by": "the Overseer",
+      "bead": "fortkit-n7j5",
+      "his_words": "I deleted kithmason on purpose. it is a project I'm retiring for now",
+      "removed_by": "calder (Regent), sitting 2026-12-04T171447",
+      "registry_sha256_before": "c56f4d7e52cca2f8baefb1879af73b3cb49fcde83e6c06411960c40439c36fd4",
+      "to_restore": "append .entry to .forts in ~/.claude/civilization.json (the repository itself was deleted by the Overseer and is not restored by that)",
+      "records_kept": "the Founding Moot and the seats' declarations are in the capital's record: civ/handoffs/regent-2026-09-02*.md, civ/transcripts, fortkit-mc0m.3, fortkit-mc0m.5. The fort's own annals and event stream were in the deleted repository."
+    }
+  ]
+}
