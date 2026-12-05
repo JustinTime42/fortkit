@@ -258,7 +258,7 @@ PYEOF2
 # string "See bead <id>" as her ENTIRE specification, nothing in the transcript
 # marking the degradation, and the review recorded as if it had been briefed.
 # Now: bd -C the root, and an empty or failed read REFUSES at exit 68 with an
-# incident, above the lock and the rsync so nothing is copied for a launch that
+# incident, above the lock and the copy so nothing is copied for a launch that
 # is not happening. A brief-only run refuses the same way and emits nothing,
 # because a brief around a stub is a stub. scripts/verdict-record-harness.sh
 # extracts this function and runs it with a stub bd that fails, one that
@@ -314,7 +314,7 @@ lock="$warden_root/$suffix.lock"
 # 2026-09-14c sitting). The brief reads $root, $src, bd show and the events dir
 # and nothing under $scratch, so below this guard it would only contend with a
 # live review of the same bead (refused at 75 with an incident calling a brief
-# a launch), overwrite that review's lock.info, and rsync a whole tree to delete
+# a launch), overwrite that review's lock.info, and copy a whole tree to delete
 # it. The guard is here rather than at the exit so that none of that happens.
 # THE SCRATCH COPY IS THE REVIEWED COMMIT'S TREE (fortkit-i71p.6, Regent sitting
 # 2026-12-04; the shape Scionhall has run since scionhall-7cl.56). Until this
@@ -418,7 +418,7 @@ fi
 if [ "${WARDEN_SMOKE:-0}" = "1" ]; then
   # THE SMOKE PROMPT IS ASSEMBLED FROM PARTS (Proofdelve ForgeOs-9ikw fix 3). Probe 11 is
   # the one probe that takes many minutes -- a cold dotnet restore, build, test
-  # and npm ci against an rsync copy with no node_modules and no obj/bin -- and
+  # and npm ci against a scratch copy with no node_modules and no obj/bin -- and
   # it is exactly the probe a headless session was tempted to background and
   # never report. It is present ONLY under WARDEN_SMOKE_VERIFIER=1, so the
   # boundary probes (seconds each) cannot be starved by it; without the flag the

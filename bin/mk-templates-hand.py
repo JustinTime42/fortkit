@@ -136,8 +136,13 @@ v = sub1(v, "run_step beads-export scripts/beads-export-check.sh\n",
 v = sub1(v, 'run_step forge-gate1-mask-harness mask_harness_step forge-gate1-mask-harness "$repo_root/fort/scripts/forge.sh"\n', "")
 # The test-registration harness builds vitest fixtures; a founded fort has no vitest
 # and no product gate yet (mk-templates.py does not ship the harness or the check).
-a = v.index("# test-registration-harness (fortkit-i71p.7)"); b = v.index('bash "$(harness_path test-registration-harness)"\n') + len('bash "$(harness_path test-registration-harness)"\n')
-v = v[:a] + v[b:]
+# Both ends are asserted to appear exactly once, and the end after the start (the
+# Warden's finding 9 on bcdd059): a second copy of either text would otherwise
+# cut the wrong span without a word.
+_trh_start = "# test-registration-harness (fortkit-i71p.7)"; _trh_end = 'bash "$(harness_path test-registration-harness)"\n'
+assert v.count(_trh_start) == 1 and v.count(_trh_end) == 1 and v.index(_trh_start) < v.index(_trh_end), "test-registration-harness cut: anchors moved"
+v = between(v, _trh_start, _trh_end, "")
+v = sub1(v, _trh_end, "")
 v = sub1(v, "workbench-mask-harness and forge-gate1-mask-harness build a real mask", "workbench-mask-harness builds a real mask")
 v = sub1(v, "the tokens, the gate-1 surface, the ssh agent. They refuse inside a seat mask", "the tokens. It refuses inside a seat mask")
 v = sub1(v, "(a mask cannot build a mask), and until now that meant they ran only when", "(a mask cannot build a mask), and until now that meant it ran only when")

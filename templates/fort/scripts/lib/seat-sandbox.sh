@@ -1032,7 +1032,7 @@ FORT_SSH_CONFIG
   # Proofdelve ForgeOs-u65j.5.1, Warden finding 4: a path that does not exist yet produced
   # no bind AND no message — the silent-gap class this file's own header
   # discloses at length for --mask-file given a directory. Safe today because
-  # warden.sh rsyncs its scratch into place well before build_mask, but a future
+  # warden.sh copies its scratch into place well before build_mask, but a future
   # caller passing a not-yet-created path would get a failure surfacing later,
   # somewhere else, as something else. It still does not abort: the caller may
   # legitimately be probing. It just stops being invisible.
