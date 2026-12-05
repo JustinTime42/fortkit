@@ -689,7 +689,11 @@ test_registration_step() {
     step_not_checked "not inside a git tree"
     return 0
   fi
-  bash "$repo_root/fort/scripts/lib/test-registration.sh" "$repo_root" "$mainrel"
+  # The base is main as this run resolved it at its start (harness_ref, set near
+  # the top). NOT $mainrel: that is assigned further down, with harness_path(),
+  # and under set -u its use here stopped the verifier (the second
+  # use-before-definition in this step; found by the first full run).
+  bash "$repo_root/fort/scripts/lib/test-registration.sh" "$repo_root" "$harness_ref"
 }
 run_step test-registration test_registration_step
 # The isolation gate (Regent sitting 2026-11-18, fortkit-ttpk, docket item I1): this

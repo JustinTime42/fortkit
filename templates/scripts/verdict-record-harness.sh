@@ -471,6 +471,7 @@ else
   # THE EXPORT SEED (Proofdelve ForgeOs-40rj a): bd -C <root> export into the scratch, after the rsync and inside the same non-brief guard
   # shellcheck disable=SC2016  # the stub bodies / literal spellings are what is meant
   seed_line="$(grep -n '^  bd -C "\$root" export -o "\$scratch/.beads-export.jsonl"' "$target" | sed -n '1p' | cut -d: -f1)"
+  # shellcheck disable=SC2016  # the pattern matches the literal text $src in the launcher
   rsync_line2="$(grep -n '^ *rsync -a\|^ *git -C "\$src" archive ' "$target" | sed -n '1p' | cut -d: -f1)"
   if [ -n "$seed_line" ] && [ -n "$rsync_line2" ] && [ "$seed_line" -gt "$rsync_line2" ] && grep -q 'BEADS ACCESS (Proofdelve ForgeOs-40rj / Proofdelve ForgeOs-278' "$target"; then
     if grep -q '^EXECUTION CAPACITY (Proofdelve ForgeOs-mskx / Proofdelve ForgeOs-rydv' "$target"; then
@@ -599,6 +600,7 @@ else
   bo_line="$(grep -n '^if \[ "\${WARDEN_BRIEF_ONLY:-0}" != "1" \]; then$' "$target" | sed -n '1p' | cut -d: -f1)"
   # shellcheck disable=SC2016  # the literal `exec 9>"$lock"` spelling is what is searched for
   lock_line="$(grep -n '^ *exec 9>"\$lock"' "$target" | sed -n '1p' | cut -d: -f1)"
+  # shellcheck disable=SC2016  # the pattern matches the literal text $src in the launcher
   rsync_line="$(grep -n '^ *rsync -a\|^ *git -C "\$src" archive ' "$target" | sed -n '1p' | cut -d: -f1)"
   # ENCLOSURE, NOT ONLY ORDER (the Warden, round two): the guard's closing `fi` -- the
   # first column-0 `fi` after the guard line -- must fall AFTER the rsync line,
