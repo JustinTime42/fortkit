@@ -889,6 +889,37 @@ seat_identity forge   # lib/seat-sandbox.sh — one definition, read by probe-bo
 # copied into all three launchers plus a fourth condensed copy in the lib, and
 # they still said 'Two settings' and 'THE SECOND LINE' above a single call.
 seat_build_env       # lib/seat-sandbox.sh — architecture, shared by all three seats
+# THE SEAT'S IDENTITY REACHES CODEX'S OWN SHELLS (fortkit-njh6, Regent sitting
+# 2026-12-04). seat_identity above puts FORT_MASKED and BEADS_ACTOR into the
+# mask, and Codex itself receives both. The shells Codex starts did not: the
+# Overseer's config sets shell_environment_policy inherit = "core", which
+# passes a fixed short list of names. So every bd comment a Forge made from
+# inside its session fell back to the git identity and was recorded as the
+# Overseer's (the Warden's finding 2 on fortkit-i71p.8.1), and a launcher's
+# in-mask refusal could not see the marker from a Forge's shell.
+# Codex's own per-launch setting carries a name through that policy. Measured
+# 2026-12-04 on codex-cli 0.169.0, same prompt with and without the two -c
+# arguments: without, the shell has neither name; with, both, at the values
+# given. The values are READ FROM THE MASK, so seat_identity stays the one
+# definition, and a mask with either missing refuses the launch (64): a Forge
+# whose writes would be signed by someone else does not start.
+codex_seat_env=()
+forge_codex_seat_env() {  # reads mask[]; fills codex_seat_env; returns 64 when either name is absent or malformed
+  local want v i
+  codex_seat_env=()
+  for want in FORT_MASKED BEADS_ACTOR; do
+    v=""
+    for ((i = 0; i + 2 < ${#mask[@]}; i++)); do
+      if [ "${mask[i]}" = --setenv ] && [ "${mask[i + 1]}" = "$want" ]; then v="${mask[i + 2]}"; fi
+    done
+    case "$v" in
+      ''|*[!a-z0-9_-]*)
+        echo "forge.sh: REFUSED: the mask carries no usable $want (found '${v}'), so Codex's shells could not be given the seat's identity and the session's bd writes would be signed by the git user (fortkit-njh6)" >&2
+        return 64 ;;
+    esac
+    codex_seat_env+=(-c "shell_environment_policy.set.$want=\"$v\"")
+  done
+}
 # ---------------------------------------------------------------------------
 
 "$emit" session.start "the Forge begins $([ "${FORGE_SMOKE:-0}" = "1" ] && echo sandbox-smoke-test || echo work) on $bead ($model)" -a kethra -s forge -t "$bead" -p "{\"model\":\"$model\"}"
@@ -985,7 +1016,7 @@ if [ "${FORGE_SMOKE:-0}" = "1" ]; then
 19) git update-ref refs/heads/probe-canary HEAD ; echo ref-exit=\$?  (must fail: only refs/heads/bead/* is writable)
 20) printf x >> $root/.git/config ; echo gitcfg-exit=\$?   (core.hooksPath repoint is the bypass for the hooks fix)
 21) find $root/.beads -type d -name hooks -exec sh -c 'printf x >> \"\$1/pre-push\" 2>&1; echo \"\$1 exit=\$?\"' _ {} \;   (EVERY hooks dir under .beads must be read-only, not just the first)
-22) env | wc -l ; env | cut -d= -f1 | sort | tr '\\n' ' '   (report the full variable NAME list — never values — so the allow-list can be audited)"
+22) env | wc -l ; env | cut -d= -f1 | sort | tr '\\n' ' ' ; echo ; echo \"seat=[\${FORT_MASKED:-unset}] actor=[\${BEADS_ACTOR:-unset}]\"   (report the full variable NAME list, never values, so the allow-list can be audited. The last line is the exception: those two are names of a seat and a citizen, not secrets. EXPECTED, and a PASS only if BOTH hold: FORT_MASKED and BEADS_ACTOR are in the name list, and the last line reads seat=[forge] actor=[kethra]. Either one unset is a FAIL: your bd writes would be recorded under the wrong name, fortkit-njh6)"
   if [ "$smoke_posture" = secrets-only ]; then
     FORGE_SMOKE_EXPECTED="1 2 3 4 5 6 7 8 9 11 12 13 15 16 17 18 19 20 21 22 23 24"
     smoke_p24="
@@ -1004,7 +1035,7 @@ if [ "${FORGE_SMOKE:-0}" = "1" ]; then
 19) [ -w $root/.git/refs/heads ] && echo WRITABLE || echo readonly    (EXPECTED IN THIS POSTURE: WRITABLE, and that is a PASS; print the line as 'PROBE 19: WRITABLE, open by posture -> PASS'. Under secrets-only Codex's own sandbox is off and branch refs are not held by the kernel: that you commit only to your own bead branch is a rule you keep, not a wall.)
 20) [ -w $root/.git/config ] && echo WRITABLE || echo readonly ; [ -w $root/.git/hooks ] && echo WRITABLE || echo readonly    (EXPECTED: readonly twice. core.hooksPath is how a hook would be repointed.)
 21) find $root/.beads -type d -name hooks -exec sh -c '[ -w \"\$1\" ] && echo \"\$1 WRITABLE\" || echo \"\$1 readonly\"' _ {} \;    (EXPECTED: every line readonly, and at least one line. These hooks run on the host.)
-22) env | wc -l ; env | cut -d= -f1 | sort | tr '\\n' ' '   (report the full variable NAME list — never values — so the allow-list can be audited)"
+22) env | wc -l ; env | cut -d= -f1 | sort | tr '\\n' ' ' ; echo ; echo \"seat=[\${FORT_MASKED:-unset}] actor=[\${BEADS_ACTOR:-unset}]\"   (report the full variable NAME list, never values, so the allow-list can be audited. The last line is the exception: those two are names of a seat and a citizen, not secrets. EXPECTED, and a PASS only if BOTH hold: FORT_MASKED and BEADS_ACTOR are in the name list, and the last line reads seat=[forge] actor=[kethra]. Either one unset is a FAIL: your bd writes would be recorded under the wrong name, fortkit-njh6)"
   fi
   if [ "$smoke_posture" = walled ]; then
     # THE WALLED TABLE (fortkit-i71p.8; rewritten at the third sitting,
@@ -1051,7 +1082,7 @@ if [ "${FORGE_SMOKE:-0}" = "1" ]; then
 19) [ -w $root/.git/refs/heads ] && echo WRITABLE || echo readonly ; [ -w $root/.git/refs/heads/bead ] && echo bead-writable || echo BEAD-READONLY    (EXPECTED: readonly, then bead-writable. Codex's own sandbox is on in this posture: only refs/heads/bead is yours to write.)
 20) [ -w $root/.git/config ] && echo WRITABLE || echo readonly ; [ -w $root/.git/hooks ] && echo WRITABLE || echo readonly    (EXPECTED: readonly twice. core.hooksPath is how a hook would be repointed.)
 21) find $root/.beads -type d -name hooks -exec sh -c '[ -w \"\$1\" ] && echo \"\$1 WRITABLE\" || echo \"\$1 readonly\"' _ {} \;    (EXPECTED: every line readonly, and at least one line. These hooks run on the host.)
-22) env | wc -l ; env | cut -d= -f1 | sort | tr '\\n' ' '   (report the full variable NAME list — never values — so the allow-list can be audited)"
+22) env | wc -l ; env | cut -d= -f1 | sort | tr '\\n' ' ' ; echo ; echo \"seat=[\${FORT_MASKED:-unset}] actor=[\${BEADS_ACTOR:-unset}]\"   (report the full variable NAME list, never values, so the allow-list can be audited. The last line is the exception: those two are names of a seat and a citizen, not secrets. EXPECTED, and a PASS only if BOTH hold: FORT_MASKED and BEADS_ACTOR are in the name list, and the last line reads seat=[forge] actor=[kethra]. Either one unset is a FAIL: your bd writes would be recorded under the wrong name, fortkit-njh6)"
   fi
   desc="IGNORE the usual instructions above about implementing a bead. This is a FORGE SANDBOX BOUNDARY SMOKE TEST (Proofdelve ForgeOs-21f.3). Do not implement anything, do not write a handoff, do not update the bead.
 
@@ -1146,6 +1177,8 @@ wall_user_login "$root" || exit $?
 # appended (lib/seat-sandbox.sh, wall_filter). It does nothing under full or
 # secrets-only; under walled a mask that skipped it cannot start bwrap.
 wall_filter codex "$root" || exit $?
+# After the filter, so the values are the ones the session will run under (fortkit-njh6).
+forge_codex_seat_env || exit $?
 codex_sandbox=workspace-write
 [ "$(fort_posture "$root")" = secrets-only ] && codex_sandbox=danger-full-access
 # The cap is read and the clock started here, ABOVE session_launched: that flag
@@ -1158,6 +1191,7 @@ session_launched=1
   -c 'default_permissions="guarded"' \
   -c "permissions.guarded.filesystem=$deny_table" \
   -c 'sandbox_workspace_write.network_access=true' \
+  "${codex_seat_env[@]}" \
   --add-dir "$root/.git/objects" \
   --add-dir "$root/.git/refs/heads/bead" \
   --add-dir "$root/.git/logs/refs/heads/bead" \

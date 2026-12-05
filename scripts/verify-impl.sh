@@ -948,6 +948,11 @@ run_step supervisor-harness env SUPERVISOR_SH="$repo_root/fort/scripts/fleet-sup
 # itself, root-repointed and truncated at the refresh block, against git fixtures.
 # Its subject comes via FORGE_SH, the same shape as FLEET_SH above.
 run_step forge-refresh-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" bash "$(harness_path forge-refresh-harness)"
+# forge-seat-env-harness (fortkit-njh6; Regent sitting 2026-12-04): forge.sh hands
+# the seat's marker and actor to the shells Codex starts, read from the mask. No
+# bwrap and no session, so it runs inside a seat mask too. Whether Codex honours
+# the setting is the Forge smoke's probe 22, which needs a model.
+run_step forge-seat-env-harness env FORGE_SH="$repo_root/fort/scripts/forge.sh" bash "$(harness_path forge-seat-env-harness)"
 # forge-wallclock-harness (fortkit-i71p.1): the wall-clock cap on a Forge
 # session. Runs the launcher's own three functions, kills a TERM-ignoring child
 # and grandchild at a 2 s cap and counts survivors, with a control arm showing
