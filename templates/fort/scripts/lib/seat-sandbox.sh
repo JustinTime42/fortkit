@@ -58,6 +58,35 @@
 # bypassPermissions and Codex still ran with its own sandbox off: a posture
 # that is neither, and one the smokes and the probe would have mislabelled.
 # Every launcher, both smokes and the boundary probe now ask here.
+# seat_dolt_config: bd's embedded Dolt needs ~/.dolt/config_global.json TO
+# EXIST (fortkit-i71p.5, Regent sitting 2026-12-04). Measured that day from the
+# Forge's kernel mask under `full`, three arms: the host's own directory, which
+# holds that one two-byte file, read-only: bd answers. An EMPTY read-only
+# directory in its place: bd fails ("failed to load database configuration ...
+# open ~/.dolt/config_global.json-<n>"), because Dolt tries to create the file
+# and cannot. A read-only directory holding a file that says {}: bd answers.
+# So a seat does not need the directory writable; it needs the file there.
+# On this host it has been there since 2026-08-03, which is why bd works from
+# every mask in every posture today. On a host where bd has never run outside
+# a mask it is absent: under `full` the home is read-only, under `walled` the
+# allowlist's `ro ~/.dolt` grants a path with nothing in it, and the first bd
+# call in a seat fails with "database not found". The launcher runs on the
+# host, so it makes the file Dolt would have made. An existing file is never
+# touched. The bead asked for DOLT_ROOT_PATH pointed at a per-worktree
+# directory (Scionhall's fix, written when its Forge's home was empty and no
+# grant existed); this needs no new variable in any runtime's shell policy and
+# covers every seat, not the Forge alone.
+seat_dolt_config() {
+  local dc="$HOME/.dolt/config_global.json"
+  [ -e "$dc" ] && return 0
+  if mkdir -p "$HOME/.dolt" 2>/dev/null && printf '{}' > "$dc" 2>/dev/null; then
+    echo "seat-sandbox: created $dc ({}), which bd's embedded Dolt needs and this host did not have (fortkit-i71p.5)" >&2
+  else
+    echo "seat-sandbox: WARNING: $dc is absent and could not be created here; bd will fail inside this seat with 'database not found' until it exists (run any bd command once on the host)" >&2
+  fi
+  return 0
+}
+
 fort_posture() {
   local fp_root="$1" fp="${FORT_SANDBOX:-}"
   if [ -z "$fp" ] && [ -r "$fp_root/fort/scripts/sandbox-posture" ]; then
@@ -646,6 +675,7 @@ build_mask() {
   # launch then proceeds with that record unprotected.
   local store
   mkdir -p "$HOME/.local/state" 2>/dev/null || true
+  seat_dolt_config   # the one file bd needs to exist in the home directory (defined above)
   for store in "$HOME/.local/state/civ-keep" "$HOME/.local/state/{{FORT_SLUG}}-keep"; do
     [ -d "$store" ] || mkdir -m 700 "$store" 2>/dev/null \
       || echo "seat-sandbox: WARNING: could not create $store; that Overseer store is NOT read-only in this mask" >&2

@@ -449,6 +449,28 @@ else
 fi
 
 echo
+echo "--- G. THE FILE bd NEEDS IN THE HOME DIRECTORY (fortkit-i71p.5), no mask involved"
+# seat_dolt_config runs on the host at launch. It is called here alone, with HOME
+# pointed at a directory of this run's own, so the real ~/.dolt is never touched.
+if ! declare -F seat_dolt_config >/dev/null; then
+  bad "G0 the lib defines seat_dolt_config" "no such function in $LIB"
+else
+  g_home="$FXDIR/dolt-home"; mkdir -p "$g_home"
+  ( HOME="$g_home"; seat_dolt_config ) 2>"$FXDIR/dolt.err"
+  if [ "$(cat "$g_home/.dolt/config_global.json" 2>/dev/null)" = "{}" ] && grep -q 'created' "$FXDIR/dolt.err"; then ok "G1 a home with no ~/.dolt gets config_global.json holding {}, and the launch says so" "$(wc -c < "$g_home/.dolt/config_global.json") bytes"
+  else bad "G1 a home with no ~/.dolt gets config_global.json holding {}, and the launch says so" "file: '$(cat "$g_home/.dolt/config_global.json" 2>&1 | head -c 80)' stderr: $(head -c 120 "$FXDIR/dolt.err")"; fi
+  printf '{"user.name":"kept"}' > "$g_home/.dolt/config_global.json"
+  ( HOME="$g_home"; seat_dolt_config ) 2>"$FXDIR/dolt.err"
+  if [ "$(cat "$g_home/.dolt/config_global.json")" = '{"user.name":"kept"}' ] && [ ! -s "$FXDIR/dolt.err" ]; then ok "G2 an existing file is left as it is, silently" "unchanged"
+  else bad "G2 an existing file is left as it is, silently" "file: '$(cat "$g_home/.dolt/config_global.json")' stderr: $(head -c 120 "$FXDIR/dolt.err")"; fi
+  g_ro="$FXDIR/dolt-ro"; mkdir -p "$g_ro"; chmod 555 "$g_ro"
+  ( HOME="$g_ro"; seat_dolt_config ) 2>"$FXDIR/dolt.err"; g_rc=$?
+  chmod 755 "$g_ro"
+  if [ "$g_rc" = 0 ] && grep -q 'WARNING' "$FXDIR/dolt.err" && [ ! -e "$g_ro/.dolt" ]; then ok "G3 a home it cannot write warns and does not stop the launch" "rc 0, warned"
+  else bad "G3 a home it cannot write warns and does not stop the launch" "rc=$g_rc stderr: $(head -c 120 "$FXDIR/dolt.err")"; fi
+fi
+
+echo
 echo "=============================================================="
 printf 'E2 HARNESS%s: %d passed, %d failed\n' "${POSTURE_ARM:+ (posture arm: $POSTURE_ARM)}" "$PASS" "$FAIL"
 if [ "$FAIL" -gt 0 ]; then printf '  %s\n' "${FAILURES[@]}"; fi
