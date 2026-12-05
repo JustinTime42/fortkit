@@ -955,6 +955,41 @@ FORT_SSH_CONFIG
   # would silently stop masking the docker socket, which is the one entry in
   # this list that is a host-escape rather than a secret. The property that
   # actually matters at the bind site is "exists and is not a directory".
+  # /run/user/<uid> IS THE SEAT'S OWN, IN EVERY POSTURE (fortkit-i71p.4, which
+  # carries fortkit-tmym; Regent sitting 2026-12-04). The mask starts from
+  # `--bind / /`, so every socket the desktop session keeps in that directory
+  # was reachable from every seat: 32 top-level entries on this host on
+  # 2026-12-04, among them the wallet, the gpg agent, the display server,
+  # the audio server and the IPC socket of every Claude Code session running
+  # outside a mask (the socket census of 2026-10-02, fortkit-w37v). Masking by
+  # name closes the names somebody thought of. This inverts it: an empty
+  # directory, and back into it only what a seat is meant to have, which is
+  # the ssh agent's socket for a seat that was not asked to lose it.
+  # `walled` has had this since its filter was written, and every Claude seat
+  # and the Forge ran real sessions under it on 2026-12-04 (Claude Code makes
+  # its own cc-socks and dbus-1 there and needs nothing of the host's). Under
+  # walled the filter does it, with the allowlist's agent-socket line, so this
+  # block stands aside.
+  # WHAT STILL REACHES A SEAT UNDER secrets-only, BY THAT POSTURE'S DECISION:
+  # the Docker daemon's socket, which is /var/run/docker.sock and not under
+  # this directory. A rootless engine's socket under it would now be gone.
+  # WHAT THIS DOES NOT CLOSE: an ABSTRACT socket (the display server keeps one)
+  # lives in the network namespace, and every seat shares the host's.
+  # NOT DONE HERE, the other half of that bead: a pid namespace for the Claude
+  # seats outside walled. fleet.sh judges a worker live by `kill -0` on a host
+  # pid, so a namespaced Mayor would read a live worker as dead; see the bead.
+  # PLACED BEFORE the mask-file pass on purpose: the user manager's three
+  # doors and a masked agent socket are then bound over /dev/null INSIDE the
+  # new directory, so those rows of the harness hold whether or not this block
+  # is there.
+  if [ "$posture" != walled ] && [ -d "/run/user/$uid" ]; then
+    mask+=(--tmpfs "/run/user/$uid")
+    if [ "$mask_ssh_auth_sock" != "1" ] && [ -n "${SSH_AUTH_SOCK:-}" ] && [ -S "$SSH_AUTH_SOCK" ]; then
+      case "$SSH_AUTH_SOCK" in
+        "/run/user/$uid/"*) mask+=(--bind "$SSH_AUTH_SOCK" "$SSH_AUTH_SOCK") ;;
+      esac
+    fi
+  fi
   for f in "${MASK_FILES[@]}"; do [ -e "$f" ] && [ ! -d "$f" ] && mask+=(--ro-bind /dev/null "$f"); done
   local d
   for d in "${MASK_DIRS[@]}"; do [ -d "$d" ] && mask+=(--tmpfs "$d"); done
@@ -988,8 +1023,10 @@ FORT_SSH_CONFIG
   # namespace: two of three tagged processes outlived the kill. With one, bwrap
   # is the namespace's parent and everything in it dies with it. The session
   # also stops seeing the host's processes, in both postures. The Claude seats
-  # are not changed here: what they need from /proc and /run/user is measured
-  # first (fortkit-i71p.4).
+  # get a pid namespace under walled only (the filter adds it). Outside walled
+  # they keep the host's: fleet.sh reads a worker's liveness with kill -0, and
+  # a Mayor in her own namespace would read a live worker as dead
+  # (fortkit-i71p.4, 2026-12-04).
   [ "$seat" = codex ] && mask+=(--unshare-pid --proc /proc)
   local t
   # Proofdelve ForgeOs-u65j.5.1, Warden finding 4: a path that does not exist yet produced

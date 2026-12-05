@@ -449,6 +449,48 @@ else
 fi
 
 echo
+echo "--- F. /run/user/<uid> IS THE SEAT'S OWN (fortkit-i71p.4), every posture"
+# What a seat may find there: the ssh agent's socket when the seat keeps it, and
+# the names the lib masks over /dev/null (the user manager's doors, a masked
+# agent). Nothing else of the host's. Existence and type tests only, by name:
+# `find -type s` cannot see a bind-mounted socket (it reads d_type, and the
+# directory entry is bwrap's placeholder), so every host name is stat-tested.
+f_uid="$(id -u)"; f_dir="/run/user/$f_uid"
+mapfile -t f_host < <(ls -A "$f_dir" 2>/dev/null)
+f_agent=""
+case "${SSH_AUTH_SOCK:-}" in "$f_dir/"*) [ -S "$SSH_AUTH_SOCK" ] && f_agent="${SSH_AUTH_SOCK#"$f_dir/"}" ;; esac
+f_foreign=0   # host entries that are neither the agent nor a name the lib masks
+for f_n in "${f_host[@]}"; do
+  case "$f_n" in bus|systemd|"${f_agent%%/*}"|keyring|gcr|gnupg|openssh_agent|ssh-agent.socket|docker.sock|podman) ;; *) f_foreign=$((f_foreign + 1)) ;; esac
+done
+if [ "$f_foreign" -lt 1 ]; then
+  bad "F0 the host's $f_dir holds something a seat should not reach (positive control)" "only ${#f_host[@]} entries, none foreign -- section F not scored"
+else
+  ok "F0 the host's $f_dir holds something a seat should not reach (positive control)" "$f_foreign foreign of ${#f_host[@]} entries"
+  # shellcheck disable=SC2016  # the probe is a script for the shell inside the mask; nothing here should expand
+  f_probe='d="$1"; shift; agent="$1"; shift; n=0; for e in "$@"; do if [ -e "$d/$e" ] || [ -L "$d/$e" ]; then n=$((n + 1)); echo "REACHED:$e"; fi; done; echo "foreign=$n"; if [ -n "$agent" ]; then [ -S "$d/$agent" ] && echo agent=socket || echo agent=none; else echo agent=unasked; fi; [ -w "$d" ] && echo dir=writable || echo dir=readonly'
+  f_names=()
+  for f_n in "${f_host[@]}"; do
+    case "$f_n" in bus|systemd|"${f_agent%%/*}"|keyring|gcr|gnupg|openssh_agent|ssh-agent.socket|docker.sock|podman) ;; *) f_names+=("$f_n") ;; esac
+  done
+  ru_assert() {  # $1 label, $2 keeps-agent (yes|no), then the build_mask arguments
+    local label="$1" keeps="$2"; shift 2
+    mask=(); build_mask "$@" || { bad "$label" "build_mask FAILED"; return; }
+    seal "$1"
+    local got want_agent
+    got="$(bwrap "${mask[@]}" -- bash -c "$f_probe" _ "$f_dir" "$f_agent" "${f_names[@]}" 2>&1 | tr '\n' ' ')"
+    want_agent="agent=none"
+    if [ -z "$f_agent" ]; then want_agent="agent=unasked"
+    elif [ "$keeps" = yes ] && [ "$POSTURE_ARM" != walled ]; then want_agent="agent=socket"; fi
+    if [ "$got" = "foreign=0 $want_agent dir=writable " ]; then ok "$label" "$got"
+    else bad "$label" "${got:0:300}"; fi
+  }
+  ru_assert "F1 Mayor: nothing foreign; the agent's socket kept (outside walled); the directory is hers to write" yes claude "$ROOT"
+  ru_assert "F2 Warden: nothing foreign; the agent's socket kept (outside walled)"                               yes claude "$ROOT" "$ROOT" "$WTS"
+  ru_assert "F3 Forge: nothing foreign, and no agent socket"                                                     no  codex "$ROOT" --rw-tree "$WTS/wt1" --mask-ssh-auth-sock
+fi
+
+echo
 echo "--- G. THE FILE bd NEEDS IN THE HOME DIRECTORY (fortkit-i71p.5), no mask involved"
 # seat_dolt_config runs on the host at launch. It is called here alone, with HOME
 # pointed at a directory of this run's own, so the real ~/.dolt is never touched.
