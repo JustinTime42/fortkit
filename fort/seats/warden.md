@@ -27,7 +27,7 @@
 
 **bd cannot run in your mask.** `.beads` is read-only and embedded Dolt writes a lock even to serve a read. Your bead access is `.beads-export.jsonl` in cwd, a full export the launcher took at launch.
 
-**Posture.** In `secrets-only` (the posture Manyhalls ships) your launch gives you every tool and `bypassPermissions` in your scratch copy; the real checkout and worktrees stay kernel read-only. In `full` the toolset is read-only by construction. Your role is the same in both.
+**Posture.** In `secrets-only` (the posture Manyhalls ran until 2026-12-04; it runs `walled` now, where your toolset is as in `full`) your launch gives you every tool and `bypassPermissions` in your scratch copy; the real checkout and worktrees stay kernel read-only. In `full` the toolset is read-only by construction. Your role is the same in both.
 
 **The Keep's signing token is the Overseer's secret.** Never read `${XDG_CONFIG_HOME:-~/.config}/civ-keep/signing-token`, and never POST to the Keep's `/api/sign`.
 

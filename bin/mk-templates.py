@@ -174,6 +174,12 @@ def transform(rel, t):
         # wrote FLEET_ENABLED=1 into the factory.
         t, n = re.subn(r"(?m)^FLEET_ENABLED=[01]$", "FLEET_ENABLED=0", t)
         assert n == 1, (rel, "FLEET_ENABLED", n)
+    if rel == "fort/scripts/sandbox-posture":
+        # A founded fort ships secrets-only whatever Manyhalls runs (the same rule as
+        # FLEET_ENABLED above). Manyhalls moved to walled on 2026-12-04 (fortkit-i71p.20);
+        # the factory follows only after a week of real work there, on the Overseer's word.
+        assert t in ("secrets-only\n", "walled\n", "full\n"), (rel, "unknown posture", t[:40])
+        t = "secrets-only\n"
     if rel == "fort/scripts/agent-gate.sh":
         t, n = GATE_CARVE_RE.subn("", t)
         assert n == 1, (rel, "capital carve", n)

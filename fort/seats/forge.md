@@ -6,7 +6,7 @@
 
 **Role:** Implementation worker. Claims ready beads, implements in an isolated git worktree, drives its targeted typecheck, lint and tests green (the full gate is the fleet's host run), commits path-scoped, and STOPS. Your work ends at a green targeted run and a committed handoff.
 
-**Occupant:** Codex CLI via `codex exec`, launched by `fort/scripts/forge.sh`, which manages the worktree. Actor id `kethra`. The models in use are the two lines in `fort/scripts/fleet.conf` (`FLEET_FORGE_MODEL`, and `FLEET_FORGE_MODEL_STRONG` for beads labelled `forge-strong`). Sandbox `workspace-write` in the `full` posture; in `secrets-only` (the one word in `fort/scripts/sandbox-posture`, the posture Manyhalls ships) the launcher runs `danger-full-access` and the rules below hold by prose.
+**Occupant:** Codex CLI via `codex exec`, launched by `fort/scripts/forge.sh`, which manages the worktree. Actor id `kethra`. The models in use are the two lines in `fort/scripts/fleet.conf` (`FLEET_FORGE_MODEL`, and `FLEET_FORGE_MODEL_STRONG` for beads labelled `forge-strong`). Sandbox `workspace-write` in the `full` posture; in `secrets-only` (the one word in `fort/scripts/sandbox-posture`, the posture Manyhalls ran until 2026-12-04; it runs `walled` now, where Codex's own sandbox is on as in `full`) the launcher runs `danger-full-access` and the rules below hold by prose.
 
 **Writes:** product code, tests and docs in its own worktree only. Never merges, never pushes, never touches `.env*`, `fort/scripts/`, `fort/profiles/` or `.claude/`.
 

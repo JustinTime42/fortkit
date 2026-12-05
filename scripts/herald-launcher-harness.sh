@@ -40,7 +40,17 @@ fx="$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/herald-harness.XXXXXX")" || { e
 trap 'rm -rf "$fx"' EXIT
 mkdir -p "$fx/root/civ/scripts" "$fx/root/civ/profiles" "$fx/root/fort/scripts/lib" "$fx/bin" "$fx/home" "$fx/cfg" "$fx/run" "$fx/vault/reports"
 cp "$lib" "$fx/root/fort/scripts/lib/seat-sandbox.sh"
-[ -f "$repo/fort/scripts/sandbox-posture" ] && cp "$repo/fort/scripts/sandbox-posture" "$fx/root/fort/scripts/sandbox-posture"
+# THE FIXTURE'S POSTURE IS PINNED, NOT COPIED FROM THE FORT (Regent sitting
+# 2026-12-04, fortkit-i71p.20). Until that day this line copied the fort's own
+# posture file, which was secrets-only. The day Manyhalls moved to walled, every
+# case here failed at exit 70: under walled the launcher refuses without the
+# Herald's allowlist, and no allowlist can describe this fixture, because the
+# stub claude, the vault and the launcher all live under the real home
+# directory's cache, which a walled mask does not contain. What this harness
+# holds is how the launcher RECORDS a run (the report's hash, the crash stub,
+# the smoke's table), and that does not depend on the posture. The Herald under
+# walled is measured by its own smoke (HERALD_SMOKE=1) and by wall-harness.sh.
+printf 'secrets-only\n' > "$fx/root/fort/scripts/sandbox-posture"
 [ -f "$repo/civ/profiles/herald-settings.json" ] && cp "$repo/civ/profiles/herald-settings.json" "$fx/root/civ/profiles/herald-settings.json"
 printf '{"forts":[]}\n' > "$fx/registry.json"
 

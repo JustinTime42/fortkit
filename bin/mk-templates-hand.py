@@ -59,7 +59,11 @@ def seat(name, office):
     t = t.replace("drives its targeted typecheck, lint and tests green", "drives its targeted build, lint and tests green")
     t = t.replace("The factory and the civilization's tooling (`bin/`, `civ/`, `templates/`, `schema/`, `skills/`: gate 1) and the fort's constitution (gate 6) may be written", "The gate-1 paths the charter names and the fort's constitution (gate 6) may be written")
     t = t.replace("touches gate-1 surface (`bin/`, `civ/`, `templates/`, `schema/`, `skills/`) or the fort's constitution (gate 6)", "touches a gate-1 path the charter names or the fort's constitution (gate 6)")
-    t = t.replace(" (the posture Manyhalls ships)", "").replace(", the posture Manyhalls ships)", ")")
+    # The two parentheticals say which posture MANYHALLS runs; a founded fort's seat file says nothing of it.
+    # Asserted: at most one of the two is in any one seat file, and a reworded one must not slip through as text.
+    n_posture = t.count(" (the posture Manyhalls ran until 2026-12-04; it runs `walled` now, where your toolset is as in `full`)") + t.count(", the posture Manyhalls ran until 2026-12-04; it runs `walled` now, where Codex's own sandbox is on as in `full`)")
+    assert n_posture <= 1 and ("posture Manyhalls" in t) == (n_posture == 1), ("seat file posture phrase", n_posture)
+    t = t.replace(" (the posture Manyhalls ran until 2026-12-04; it runs `walled` now, where your toolset is as in `full`)", "").replace(", the posture Manyhalls ran until 2026-12-04; it runs `walled` now, where Codex's own sandbox is on as in `full`)", ")")
     return common(t)
 
 
