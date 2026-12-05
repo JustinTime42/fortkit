@@ -477,3 +477,31 @@ four screens gone.
 
 The posture is measured. No fort runs it; choosing it for a fort is one word
 in that fort's `fort/scripts/sandbox-posture`, and his decision.
+
+## 12. After the first-run answers: the relaunch, and two more measurements (2026-12-04, session 2026-12-04T171447)
+
+- **An interactive Mayor under walled, relaunched on a pty with no keystroke for
+  40 seconds.** None of the four first-run screens appeared; the session came
+  up at its prompt in bypass mode. Asked one report-only prompt, it ran `bd`,
+  saw the ssh agent with identities (`ssh-add -l` exit 0), and reported
+  `FORT_MASKED=mayor`, `BEADS_ACTOR=emrith` and the fort's own
+  `CLAUDE_CONFIG_DIR`. Not relaunched: the Workbench.
+- **The fort's verifier inside the Mayor's walled mask** (the launcher's own
+  mask lines, the verifier in place of the session): exit 0. The six
+  mask-building steps report NOT CHECKED, as in any mask.
+- **The Mayor's mask under the two postures, stat tests only.** Under
+  secrets-only `~/.bashrc`, `~/.config/systemd/user`, `~/Documents`, `~/.codex`
+  and two unregistered repositories under `~/dev` are writable, the other
+  forts are read-only, the host's `/tmp` (12,377 entries) and 589 processes
+  are visible, and Docker's socket is there. Under walled all of those are
+  absent, `/tmp` is empty and 5 processes are visible. Writable in both: the
+  fleet's state directory, the Warden's record directory, the login's
+  credentials file, and the fort's own unprotected tree.
+- **A cost not written down before: a walled seat cannot see a host process.**
+  `fleet.sh` reads a worker's liveness with `kill -0` on a host pid, so from
+  inside a walled Mayor's mask a live worker would read as not running. Read
+  from source and not measured (no fleet run was live): `fortkit-i71p.16`.
+  Manyhalls's fleet is disabled, so nothing shows here today.
+- Since `3f39c06` the other two postures also have a private `/run/user/<uid>`
+  (`fortkit-i71p.4`). A pid namespace for the Claude seats is still walled's
+  alone, for the reason in the line above.
