@@ -676,9 +676,10 @@ run_step test npm run test
 # nothing; it passes one whose every test is skipped, and it says nothing when
 # a test file is deleted or moved out of the config's include (measured,
 # vitest 4.1.10). The check lives under fort/scripts/, which no seat can write,
-# so the worker being judged cannot edit it. Both steps sit INSIDE the product
-# gate: they count with vitest, and the factory's verifier, which has no
-# product yet, is generated without this section.
+# so the worker being judged cannot edit it. The step sits INSIDE the product
+# gate: it counts with vitest, and the factory's verifier, which has no product
+# yet, is generated without this section. Its harness runs further down, with
+# the other harnesses, below harness_path().
 # Outside a git tree (the Warden's scratch copy has none) there is no merge-base
 # to compare against: the step says NOT CHECKED and is recorded as a SKIP, as
 # locked-dir-clean does. The host verify, in a real worktree, runs it.
@@ -691,7 +692,6 @@ test_registration_step() {
   bash "$repo_root/fort/scripts/lib/test-registration.sh" "$repo_root" "$mainrel"
 }
 run_step test-registration test_registration_step
-run_step test-registration-harness env TESTREG_SH="$repo_root/fort/scripts/lib/test-registration.sh" TESTREG_NODE_MODULES="$repo_root/node_modules" bash "$(harness_path test-registration-harness)"
 # The isolation gate (Regent sitting 2026-11-18, fortkit-ttpk, docket item I1): this
 # fort's machinery was copied from another fort's, and must name none of that
 # fort's runtime.
@@ -1019,6 +1019,13 @@ run_step verdict-record-harness bash "$(harness_path verdict-record-harness)" "$
 # tree. It runs the launcher's own two blocks against a repository whose working
 # tree differs from its commits. No mask and no session.
 run_step warden-copy-harness env WARDEN_SH="$repo_root/fort/scripts/warden.sh" bash "$(harness_path warden-copy-harness)"
+# test-registration-harness (fortkit-i71p.7): the instrument for the product gate's
+# test-registration step. HERE AND NOT BESIDE THAT STEP: harness_path() is defined
+# above this point and not above the product gate, and the first placement called
+# it before it existed, so the whole verifier exited 127 at this step (found by
+# the Warden smoke's probe 11 the same evening, before any review). The factory's
+# generator drops this line: a founded fort has no vitest for its fixtures.
+run_step test-registration-harness env TESTREG_SH="$repo_root/fort/scripts/lib/test-registration.sh" TESTREG_NODE_MODULES="$repo_root/node_modules" bash "$(harness_path test-registration-harness)"
 # scratch-reaper-harness (Proofdelve ForgeOs-2sdo, from nv0j): 24 cases on the reaper that
 # sweeps dead Warden scratch and merged-and-closed worktrees; exit 3 without it.
 #
