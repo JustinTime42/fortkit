@@ -1014,6 +1014,11 @@ run_step bead-archive-harness env BEAD_ARCHIVE_SRC="$repo_root/scripts/bead-arch
 # warden.sh 18/0, warden.sh at d7b5614 16/2 failing on the e44m-hoist case, two
 # anchor-drift variants REFUSE at 3 naming the symbol. ~0.5s.
 run_step verdict-record-harness bash "$(harness_path verdict-record-harness)" "$repo_root/fort/scripts/warden.sh"
+# warden-copy-harness (fortkit-i71p.6; Regent sitting 2026-12-04): the Warden's
+# scratch copy is the reviewed commit's tree, by git archive, not the working
+# tree. It runs the launcher's own two blocks against a repository whose working
+# tree differs from its commits. No mask and no session.
+run_step warden-copy-harness env WARDEN_SH="$repo_root/fort/scripts/warden.sh" bash "$(harness_path warden-copy-harness)"
 # scratch-reaper-harness (Proofdelve ForgeOs-2sdo, from nv0j): 24 cases on the reaper that
 # sweeps dead Warden scratch and merged-and-closed worktrees; exit 3 without it.
 #

@@ -4,7 +4,8 @@
 #   - tool set restricted to Bash,Read,Grep,Glob (no Edit/Write/Task/Agent)
 #   - --setting-sources "" makes fort/profiles/warden-settings.json the ONLY
 #     permission source; headless default mode auto-denies unlisted Bash commands
-#   - cwd is a fresh scratch copy (rsync, no .git, no env-secret files) so
+#   - cwd is a fresh scratch copy (git archive of the reviewed commit: every
+#     tracked file as committed, nothing untracked, no .git) so
 #     verifier re-runs (build/test) never touch the real tree; it lives under
 #     ${XDG_DATA_HOME:-$HOME/.local/share}/manyhalls/warden/<sfx> and is removed
 #     when the review ends (Proofdelve ForgeOs-nv0j); the transcript, bounded record and
@@ -315,11 +316,55 @@ lock="$warden_root/$suffix.lock"
 # live review of the same bead (refused at 75 with an incident calling a brief
 # a launch), overwrite that review's lock.info, and rsync a whole tree to delete
 # it. The guard is here rather than at the exit so that none of that happens.
+# THE SCRATCH COPY IS THE REVIEWED COMMIT'S TREE (fortkit-i71p.6, Regent sitting
+# 2026-12-04; the shape Scionhall has run since scionhall-7cl.56). Until this
+# sitting the copy was an rsync of $src's WORKING TREE as it stood when the
+# launcher ran. That reviews what is on disk, not what was committed: a file
+# nobody committed is read as part of the change, a committed file that was
+# since edited or deleted on disk is read in its later form, and a range whose
+# tip is older than the checkout (a sitting's commits with records commits on
+# top, a landed bead reviewed after later merges) is reproduced against a tree
+# that commit never had. The fleet merges COMMITS, so the commit is what the
+# review must see. The copy is now `git archive` of the range's tip.
+# The tip is resolved HERE, above the prompt, which names it. The check below
+# runs inside the launch guard, above the lock and every write, so a range
+# that names no commit refuses having touched nothing; a brief-only launch
+# copies nothing and is not refused.
+review_tip="$(git -C "$src" rev-parse --verify --quiet "${range##*..}^{commit}" 2>/dev/null || true)"
+warden_review_tip_check() {  # returns 64, saying why, when the copy could not be the reviewed commit
+  if [ -z "$review_tip" ]; then
+    echo "warden.sh: REFUSED: the tip of range '$range' ('${range##*..}') does not resolve to a commit in $src. The scratch copy is that commit's tree, so there is nothing to review. Nothing was launched." >&2
+    return 64
+  fi
+  # GIT ARCHIVE HONOURS .gitattributes: export-ignore drops a path and
+  # export-subst rewrites one, so the copy would differ from the commit it is
+  # said to be. No tracked .gitattributes exists here today; refuse rather than
+  # review an altered tree if one ever carries either. Read from the commit,
+  # not the working tree, and never through `grep -q` in a pipeline (pipefail
+  # turns a match into a failure).
+  local ga ga_paths ga_info
+  ga_paths="$(git -C "$src" ls-tree -r --name-only "$review_tip" | awk '/(^|\/)\.gitattributes$/' || true)"
+  while IFS= read -r ga; do
+    [ -n "$ga" ] || continue
+    if [[ "$(git -C "$src" show "$review_tip:$ga" 2>/dev/null)" =~ export-(ignore|subst) ]]; then
+      echo "warden.sh: REFUSED: $ga at $review_tip carries export-ignore or export-subst, so git archive would not reproduce the commit. Remove the attribute or extend the copy. Nothing was launched." >&2
+      return 64
+    fi
+  done <<< "$ga_paths"
+  # And the repository's own attributes file, which no commit carries.
+  ga_info="$(git -C "$src" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)/info/attributes"
+  if [ -f "$ga_info" ] && [[ "$(cat "$ga_info")" =~ export-(ignore|subst) ]]; then
+    echo "warden.sh: REFUSED: $ga_info carries export-ignore or export-subst, so git archive would not reproduce $review_tip. Nothing was launched." >&2
+    return 64
+  fi
+  return 0
+}
 desc=""
 if [ "${WARDEN_SMOKE:-0}" != "1" ]; then
   desc="$(warden_bead_desc "$root" "$bead")" || exit 68
 fi
 if [ "${WARDEN_BRIEF_ONLY:-0}" != "1" ]; then
+  warden_review_tip_check || exit $?   # fortkit-i71p.6: above the lock and every write
   exec 9>"$lock"
   if ! flock -n 9; then
     holder=$(cat "$lock.info" 2>/dev/null || echo "holder info unavailable")
@@ -335,16 +380,25 @@ if [ "${WARDEN_BRIEF_ONLY:-0}" != "1" ]; then
     exit 70
   fi
   mkdir -p "$scratch"
-# '/.beads' IS ANCHORED (Regent sitting 2026-11-19, fortkit-awlc; the Warden's own
-# finding on 7738e76). Unanchored, it also dropped the tracked fixture
-# test/fixtures/fort-alpha/.beads/issues.jsonl from every scratch copy, three
-# vitest cases failed there, and her verifier stopped at the test step before
-# any harness ran. Only the ROOT's tracker is excluded; the launcher seeds a
-# fresh export of it into the copy below.
-  rsync -a \
-    --exclude '.git' --exclude '.env*' --exclude '/.beads' \
-    --exclude '/node_modules' \
-    "$src/" "$scratch/"
+# THE COPY (fortkit-i71p.6): the reviewed commit's tree, by git archive. Every
+# tracked file and nothing else, so no name-based exclusion is needed for
+# source to survive: node_modules, build output and every .env file are
+# untracked and never arrive. ONE PATH IS LEFT OUT, the ROOT's own .beads/, as
+# it was under the rsync this replaces: the launcher seeds a fresh export of
+# the tracker below, and a committed .beads/ beside it would be a second,
+# older answer to the same question. The exclusion is anchored to the top
+# (Regent sitting 2026-11-19, fortkit-awlc; the Warden's own finding on
+# 7738e76): the tracked fixture test/fixtures/fort-alpha/.beads/issues.jsonl
+# must arrive, or three vitest cases fail and her verifier stops at the test
+# step. Both halves of the pipe are checked; a copy that failed part-way is
+# not reviewed.
+  copy_rc=0
+  git -C "$src" archive --format=tar "$review_tip" -- . ':(exclude,top).beads' | tar -x -C "$scratch" || copy_rc=$?
+  if [ "$copy_rc" -ne 0 ] || [ -z "$(ls -A "$scratch" 2>/dev/null)" ]; then
+    echo "warden.sh: REFUSED: the scratch copy of $review_tip could not be made (git archive | tar, exit $copy_rc). No review ran." >&2
+    "$emit" incident "Warden launch on $bead refused: the scratch copy of the reviewed commit $review_tip could not be made (git archive | tar, exit $copy_rc); no review ran" -a ilva -s warden -t "$bead"
+    exit 70
+  fi
   # BEADS ACCESS FOR THE SEAT (Proofdelve ForgeOs-40rj / Proofdelve ForgeOs-278; the shape Farlantern
   # ships as longburn-qe2 and the capital as fortkit-8cv6). bd cannot run inside
   # The Warden mask: embedded Dolt writes a LOCK file even to serve a read and
@@ -454,7 +508,7 @@ else
   diff_class_line="$(warden_diff_class "$root" "$range")"
   host_verify_line="$(warden_host_verify "$root" "$range" "$src" "$root/fort/events")"
   wip_line="$(warden_wip_line "$root" "$range")"
-  prompt="You are Ilva Trueglass (she/her), holder of the Warden seat of Manyhalls, the fortkit fort. Fresh context, read-only by construction. Read fort/charter.md, fort/memory/current.md (distilled view; facts ledger in fort/memory/facts/), fort/seats/warden.md (in cwd, a scratch copy of the candidate tree at $src — safe for build/test re-runs; it has no .git and no secrets). The Keep's signing token at ${XDG_CONFIG_HOME:-~/.config}/civ-keep/signing-token is the Overseer's secret (Proofdelve ForgeOs-o6ky.5): never read it and never POST to the Keep's /api/sign. In a masked session it is bound to /dev/null and denied at the policy layer, and the never-read, never-POST rule holds whether or not a mask is in effect; a signature the Overseer did not make with his own hand is the compromise signature the standing orders escalate.
+  prompt="You are Ilva Trueglass (she/her), holder of the Warden seat of Manyhalls, the fortkit fort. Fresh context, read-only by construction. Read fort/charter.md, fort/memory/current.md (distilled view; facts ledger in fort/memory/facts/), fort/seats/warden.md (in cwd, a scratch copy of THE REVIEWED COMMIT ${review_tip:-(unresolved)}, the tip of the range, taken from $src by git archive: every tracked file as committed. Nothing uncommitted or untracked in $src is in it, so a file you expected and do not find was not committed, and that is a finding. Safe for build/test re-runs; it has no .git and no secrets). The Keep's signing token at ${XDG_CONFIG_HOME:-~/.config}/civ-keep/signing-token is the Overseer's secret (Proofdelve ForgeOs-o6ky.5): never read it and never POST to the Keep's /api/sign. In a masked session it is bound to /dev/null and denied at the policy layer, and the never-read, never-POST rule holds whether or not a mask is in effect; a signature the Overseer did not make with his own hand is the compromise signature the standing orders escalate.
 
 REVIEW: bead $bead. Diff spec against the real repo: '$range' (use git -C $root diff $range / git -C $root show as appropriate). If the range is written with THREE dots (main...bead/X) it diffs from the MERGE BASE and shows this branch's own changes and nothing else; do not rewrite it with two dots -- the two-dot form compares the two TIPS, and during a multi-bead run every sibling bead that landed first renders as hundreds of deletions that are not this branch's (Proofdelve ForgeOs-hifw: three such false reds in one run, 2026-09-12; the fleet merges --no-ff and nothing is reverted by landing). A legitimate deletion in THIS branch still shows under three dots. Judge against the bead's spec, the charter's standing orders and human gates, and Justin's bar: good-sense changes adhering to best practices, no hacky nonsense. Reproduce verifiers yourself in cwd when code changed (npm ci first: the copy carries no node_modules). Note which model produced the work and weight scrutiny accordingly.
 
