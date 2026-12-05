@@ -375,7 +375,7 @@ esac
 # verify, b878e70d). Nothing below this line reads the environment copies.
 verify_result_file="${VERIFY_RESULT_FILE:-}"
 unset VERIFY_TIER VERIFY_RESULT_FILE
-tier_server_steps=" npm-deps typecheck lint test "
+tier_server_steps=" npm-deps typecheck lint test test-registration "
 tier_web_steps=" "
 # THE FORT'S OWN MACHINERY CHECKS (Overseer 2026-11-13, test-depth-follows-risk):
 # every *-harness step, shellcheck and harness-source-pins test fort/scripts,
@@ -670,6 +670,28 @@ run_step skills-install skills_install_check
 run_step typecheck npm run typecheck
 run_step lint npm run lint
 run_step test npm run test
+# test-registration (fortkit-i71p.7; Regent sitting 2026-12-04): a test file this
+# branch changed must still RUN at least one test, and a test file the branch
+# started with must still be there. vitest already fails a file that registers
+# nothing; it passes one whose every test is skipped, and it says nothing when
+# a test file is deleted or moved out of the config's include (measured,
+# vitest 4.1.10). The check lives under fort/scripts/, which no seat can write,
+# so the worker being judged cannot edit it. Both steps sit INSIDE the product
+# gate: they count with vitest, and the factory's verifier, which has no
+# product yet, is generated without this section.
+# Outside a git tree (the Warden's scratch copy has none) there is no merge-base
+# to compare against: the step says NOT CHECKED and is recorded as a SKIP, as
+# locked-dir-clean does. The host verify, in a real worktree, runs it.
+test_registration_step() {
+  if ! git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "verify: test-registration NOT CHECKED — not inside a git tree, so the test files this branch changed or removed cannot be listed here. The host verify runs it." >&2
+    step_not_checked "not inside a git tree"
+    return 0
+  fi
+  bash "$repo_root/fort/scripts/lib/test-registration.sh" "$repo_root" "$mainrel"
+}
+run_step test-registration test_registration_step
+run_step test-registration-harness env TESTREG_SH="$repo_root/fort/scripts/lib/test-registration.sh" TESTREG_NODE_MODULES="$repo_root/node_modules" bash "$(harness_path test-registration-harness)"
 # The isolation gate (Regent sitting 2026-11-18, fortkit-ttpk, docket item I1): this
 # fort's machinery was copied from another fort's, and must name none of that
 # fort's runtime.

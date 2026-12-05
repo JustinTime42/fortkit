@@ -42,6 +42,9 @@ SKIP = {
     "scripts/forge-gate1-mask-harness.sh",
     # measures civ/scripts/herald.sh, which only the capital has
     "scripts/herald-launcher-harness.sh",
+    # count with vitest, which is Manyhalls's product gate; a founded fort has no
+    # product yet and its verifier is generated without that section (fortkit-i71p.7)
+    "fort/scripts/lib/test-registration.sh", "scripts/test-registration-harness.sh",
 }
 GATE1 = "bin/*|civ/*|templates/*|schema/*|skills/*"
 GATE1_RE = r"bin/\*|civ/\*|templates/\*|schema/\*|skills/\*"

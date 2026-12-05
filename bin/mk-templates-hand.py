@@ -119,7 +119,7 @@ write("fort/charter.md", c)
 # ---------------------------------------------------------------- product-gate stub
 v = read("scripts/verify-impl.sh")
 v = sub1(v, "# Manyhalls verifier. Exit 0 only after every required quality gate passes.", "# {{PROJECT}} verifier. Exit 0 only after every required quality gate passes.\n#\n# THE PRODUCT GATE IS A STUB. Every step that tests the fort's own machinery is\n# wired and runs. The step named product-gate, the LAST one, fails until this\n# fort replaces it with its own build, lint and tests: a verifier that passed\n# with no product gate would be a green that means nothing.")
-v = sub1(v, 'tier_server_steps=" npm-deps typecheck lint test "', 'tier_server_steps=" product-gate "')
+v = sub1(v, 'tier_server_steps=" npm-deps typecheck lint test test-registration "', 'tier_server_steps=" product-gate "')
 v = sub1(v, "run_step memory-lint node scripts/memory-lint.mjs", "run_step memory-lint node fort/memory/memory-lint.mjs")
 a = v.index("# THE PRODUCT GATE (Manyhalls: Node 24 + TypeScript)."); b = v.index("# The isolation gate (Regent sitting 2026-11-18")
 v = v[:a] + "run_step seat-lint node scripts/seat-lint.mjs\nrun_step merge-events scripts/merge-event-check.sh\n" + v[b:]
