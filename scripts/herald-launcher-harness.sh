@@ -49,7 +49,10 @@ cp "$lib" "$fx/root/fort/scripts/lib/seat-sandbox.sh"
 # directory's cache, which a walled mask does not contain. What this harness
 # holds is how the launcher RECORDS a run (the report's hash, the crash stub,
 # the smoke's table), and that does not depend on the posture. The Herald under
-# walled is measured by its own smoke (HERALD_SMOKE=1) and by wall-harness.sh.
+# walled is measured ONLY by its own smoke (HERALD_SMOKE=1), a model run made by
+# hand: no step of the verifier launches herald.sh under walled. wall-harness.sh
+# tests the lib's filter and never runs this launcher (the Warden's finding 3
+# on f224119, correcting this comment's first wording).
 printf 'secrets-only\n' > "$fx/root/fort/scripts/sandbox-posture"
 [ -f "$repo/civ/profiles/herald-settings.json" ] && cp "$repo/civ/profiles/herald-settings.json" "$fx/root/civ/profiles/herald-settings.json"
 printf '{"forts":[]}\n' > "$fx/registry.json"
