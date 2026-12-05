@@ -64,7 +64,7 @@ read or update the Keep's summary state.
 
 ## What "needs you" means, per fort (`lib/forts.mjs`)
 
-- plot, Scionhall, Farlantern, Kithmason: the `human` label, or a
+- plot, Scionhall, Farlantern: the `human` label, or a
   latest review verdict of ESCALATE with no later decision. Same rule as
   Proofdelve's Keep (measured identical on 2026-10-03: the same ten beads).
 - Manyhalls and Proofdelve set `whoseMove`: the board is the open beads
@@ -86,7 +86,7 @@ bead's own prefix, the fort's own tree as the working directory, the fort's own
   the branch tip in the comment and the `gate.approved` payload. Decline, Decide,
   a noted Approve, or an Approve with no branch removes `human` and adds
   `mayor-review`.
-- **Plain forts** (Manyhalls, Farlantern, Kithmason) have no fleet, so every
+- **Plain forts** (Manyhalls, Farlantern) have no fleet, so every
   signature removes the fort's waiting label and adds `mayor-review`. It never
   adds `fleet-safe`.
 - Every signature writes an `OVERSEER via the Civ Keep` bead comment and emits
